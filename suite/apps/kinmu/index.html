@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<script src="../../bridge.js"></script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>勤怠チェッカー 休憩・週28時間</title>
+<meta name="theme-color" content="#22201c">
+<style>
+  :root{
+    --bg:#f6f4ef; --card:#fff; --ink:#22201c; --sub:#6b665d; --line:#e3dfd6;
+    --ok:#1f8a4c; --ok-bg:#e6f4ec; --warn:#b26a00; --warn-bg:#fff3dc;
+    --ng:#c62828; --ng-bg:#fde8e8; --accent:#b3261e; --miss:#5b4bb7; --miss-bg:#eeeafd;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+  header{background:#22201c;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header h1{font-size:19px;margin:0;letter-spacing:.04em}
+  header .tag{font-size:12px;opacity:.7}
+  main{max-width:1100px;margin:0 auto;padding:18px}
+  .drop{border:2px dashed #b9b2a4;border-radius:14px;background:#fff;padding:28px 16px;text-align:center;cursor:pointer;transition:.15s}
+  .drop.over{border-color:var(--accent);background:#fff6f5}
+  .drop b{display:block;font-size:17px;margin-bottom:6px}
+  .drop small{color:var(--sub)}
+  .settings{display:flex;flex-wrap:wrap;gap:10px 18px;margin:14px 0;padding:12px 14px;background:#fff;border-radius:12px;border:1px solid var(--line);font-size:13px;align-items:center}
+  .settings label{display:flex;align-items:center;gap:6px}
+  .settings input{width:64px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;font-size:14px;text-align:right}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+  .btn:hover{background:#f1eee8}
+  .files{font-size:12px;color:var(--sub);margin:4px 0 10px}
+  .overview{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:18px}
+  .ov{background:#fff;border-radius:12px;padding:12px 14px;border-left:6px solid var(--ok);cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+  .ov.warn{border-left-color:var(--warn)} .ov.ng{border-left-color:var(--ng)}
+  .ov .nm{font-weight:700;font-size:15px}
+  .ov{position:relative;transition:.12s}
+  .ov:hover{box-shadow:0 2px 8px rgba(0,0,0,.12)}
+  .ov.open{outline:3px solid #22201c}
+  .ov.done{background:#e8f0fb;border-left-color:#3b6fb6}
+  .ov .nm{padding-right:84px}
+  .ov.done .chk{color:#3b6fb6;font-weight:700}
+  .ov .chk{position:absolute;top:10px;right:12px;font-size:12px;color:var(--sub);display:flex;align-items:center;gap:4px;cursor:pointer}
+  .ov .chk input{width:18px;height:18px}
+  .ov .meta{font-size:12px;color:var(--sub);margin:2px 0 8px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:3px 8px;border-radius:999px;font-weight:600}
+  .c-ok{background:var(--ok-bg);color:var(--ok)} .c-warn{background:var(--warn-bg);color:var(--warn)}
+  .c-ng{background:var(--ng-bg);color:var(--ng)} .c-miss{background:var(--miss-bg);color:var(--miss)}
+  section.emp{background:#fff;border-radius:14px;padding:16px;margin-bottom:22px;border:1px solid var(--line)}
+  section.emp h2{margin:0 0 4px;font-size:18px}
+  .sum{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:12px 0}
+  .kpi{background:#faf8f4;border-radius:10px;padding:10px 12px}
+  .kpi .l{font-size:12px;color:var(--sub)} .kpi .v{font-size:20px;font-weight:700;margin-top:2px}
+  .kpi.ng .v{color:var(--ng)} .kpi.warn .v{color:var(--warn)} .kpi.ok .v{color:var(--ok)}
+  .alerts{margin:6px 0 12px;padding:0;list-style:none}
+  .alerts li{padding:8px 10px;border-radius:8px;margin-bottom:6px;font-size:13px}
+  .tbl-wrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:13px;min-width:820px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+  th{background:#f3f0ea;font-weight:600;font-size:12px;color:#4a463f;position:sticky;top:0}
+  td.l{text-align:left}
+  tr.off td{color:#b0aaa0}
+  tr.sun td:first-child{color:#c62828} tr.sat td:first-child{color:#1e5bb8}
+  .st{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:700;font-size:12px}
+  .bar{position:relative;height:16px;background:#efece6;border-radius:4px;min-width:120px;overflow:hidden}
+  .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ok)}
+  .bar i.warn{background:var(--warn)} .bar i.ng{background:var(--ng)} .bar i.off{background:#c9c4ba}
+  .bar span{position:absolute;inset:0;font-size:11px;line-height:16px;font-weight:700;color:#222}
+  .bar .lim{position:absolute;top:0;bottom:0;width:2px;background:#222;opacity:.5}
+  .note{font-size:12px;color:var(--sub);line-height:1.7;margin-top:18px;background:#fff;border-radius:12px;padding:12px 14px;border:1px solid var(--line)}
+  .empty{text-align:center;color:var(--sub);padding:30px 0}
+  .tabs{display:flex;gap:6px;margin-bottom:14px}
+  .tab{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:700;cursor:pointer;color:var(--sub)}
+  .tab.on{background:#22201c;color:#fff;border-color:#22201c}
+  .tab small{display:block;font-weight:400;font-size:11px;opacity:.8;margin-top:2px}
+  .planbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+  .planbar input{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+  td input.pin{width:92px;padding:5px 6px;border:1px solid #cfc9bd;border-radius:6px;font-size:14px;text-align:center;background:#fffdf5}
+  td input.pin:focus{outline:2px solid var(--accent);background:#fff}
+  .bad{color:var(--ng);font-weight:700}
+  .btn.mini{padding:4px 9px;font-size:12px}
+  .months{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 6px;font-size:13px;color:var(--sub)}
+  #monthSel,#idealMonthSel{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:15px;font-weight:700;background:#fff}
+  .print-only{display:none}
+  @media print{.print-only{display:inline}}
+  .fchip{display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;margin:2px 4px 2px 0}
+  .fx{border:none;background:#eee;border-radius:50%;width:18px;height:18px;line-height:18px;padding:0;cursor:pointer;font-size:12px;color:#666}
+  .sugbox{border:2px solid var(--ng);border-radius:12px;padding:12px 14px;margin:0 0 14px;background:#fffafa}
+  .sugt{font-weight:700;color:var(--ng);margin-bottom:8px}
+  .sugtbl{min-width:0;width:auto;font-size:14px}
+  .sugtbl td,.sugtbl th{padding:5px 12px}
+  .sugv{font-weight:700;font-size:15px}
+  .sugn{font-size:12px;color:var(--sub);margin-top:8px;line-height:1.6}
+  .sugcell{display:block;font-size:11px;color:var(--ng);font-weight:700}
+  tr.sugrow td{background:#fff3f3}
+  tr.addrow td{background:#eef8f1}
+  .dplus{color:#c25b00;font-weight:700} .dminus{color:#1e5bb8;font-weight:700} .dzero{color:var(--sub);font-weight:700}
+  .dcell{display:block;font-size:11px;color:var(--sub);margin-top:2px}
+  th.mcol{background:#ebe4f7} td.mcol{background:rgba(120,90,200,.05)}
+  td.ocell{color:var(--sub)}
+  .dbadge{display:inline-block;padding:0 6px;border-radius:5px;font-size:11px}
+  .dbadge.dplus{background:#fff0e0} .dbadge.dminus{background:#e6efff} .dbadge.dzero{background:#eee}
+  .rng{display:block;font-size:11px;color:var(--ng);margin-top:2px}
+  tr.editing td{background:#fff8e6}
+  tr.editing input,tr.editing select{padding:4px 5px;border:1px solid #cfc9bd;border-radius:6px;font-size:13px}
+  tr.editing input:disabled{opacity:.35}
+  @media print{
+    header,.drop,.settings,.files,.no-print{display:none!important}
+    body{background:#fff} section.emp{break-inside:avoid-page;border:none;padding:0}
+    th{position:static}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>勤怠チェッカー</h1>
+  <span class="tag">休憩の取り忘れ ／ どの7日間でも28時間以内か　すべて端末内で処理（オフライン）</span>
+</header>
+<main>
+  <div class="tabs no-print">
+    <button class="tab on" data-page="actual">実績チェック<small>勤怠CSVで休憩と28時間を確認</small></button>
+    <button class="tab" data-page="ideal">理想確認<small>理想シフトのCSVで28時間を確認</small></button>
+  </div>
+  <div id="pageActual">
+  <div class="drop" id="drop">
+    <b>勤怠CSVをここにドロップ（またはタップして選択）</b>
+    <small>複数ファイル・複数人OK。前月分も一緒に入れると月またぎの7日間もチェックできます</small>
+    <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+  </div>
+
+  <div class="settings">
+    <label>週の上限 <input type="number" id="limitH" value="28" step="0.5" min="1"> 時間</label>
+    <label>注意ライン <input type="number" id="warnH" value="26" step="0.5" min="0"> 時間</label>
+    <label>労働 <input type="number" id="t1" value="6" step="0.5"> 時間超 → 休憩 <input type="number" id="b1" value="45"> 分</label>
+    <label>労働 <input type="number" id="t2" value="8" step="0.5"> 時間超 → 休憩 <input type="number" id="b2" value="60"> 分</label>
+    <span style="flex:1"></span>
+    <button class="btn" id="exportBk">控えを保存</button>
+    <button class="btn" id="importBkBtn">控えを読み込み</button>
+    <input type="file" id="importBk" accept=".json" hidden>
+    <button class="btn" id="printBtn">印刷・PDF</button>
+    <button class="btn" id="clearBtn">クリア</button>
+  </div>
+  <div class="files" id="files"></div>
+  <details class="settings no-print" id="targetBox" style="display:block">
+    <summary style="cursor:pointer;font-weight:700">スタッフチェック：28時間の対象者 <span id="targetSum" style="font-weight:400;color:var(--sub)"></span></summary>
+    <div style="margin:8px 0 4px;color:var(--sub)">外国人PAなど28時間ルールの対象者にチェックを入れてください。チェックを外したスタッフは休憩だけを確認します。CSVに新しく出てきたスタッフは、はじめは対象になっています。</div>
+    <div id="targetList" style="display:flex;flex-wrap:wrap;gap:6px 14px"></div>
+  </details>
+
+  <div id="out"><div class="empty">CSVを読み込むと、ここに結果が表示されます</div></div>
+
+  <details class="note no-print">
+    <summary style="cursor:pointer;font-weight:700">使い方と判定のしかた（タップで開く）</summary>
+    <div style="margin-top:6px">
+    ・休憩：CSVの「労働時間」（休憩を除いた実働）が6時間を超える日は45分以上、8時間を超える日は60分以上の休憩が必要として判定します（労働基準法34条）。上の設定で変更できます。<br>
+    ・週28時間：曜日の区切りに関係なく、連続する7日間すべて（1〜7日、2〜8日、3〜9日…）の労働時間合計を計算し、上限を超えていないか確認します。留学生の資格外活動は「どの7日間をとっても28時間以内」が原則のためです。長期休業期間中は別の上限になるので、設定の数値を変えて使ってください。<br>
+    ・追加できる時間：その日にあと何時間入れても、その日を含むどの7日間も上限を超えないかの目安です。シフトを組むときに使えます。<br>
+    ・有給の日も7日間の合計に含めます。CSVで勤務種別が「有休」の日は、表の「労働」欄に有給の時間（例：6、5.5、5:30）を入れてください。入れるまでは「未入力」と表示します。入れた時間はこのブラウザに残ります。<br>
+    ・「理想確認」タブには、組んだ理想のシフトを実績と同じ形式のCSVで入れます。どの7日間でも上限以内かを確認でき、月初の7日間は実績チェックに読み込んだ前月の実績（手修正込み）を足して計算します。勤務時間が空でW/S（予定）の出勤・退勤だけが入っている行は、その時間帯から規定の休憩を引いて計算します。有給は表で時間を入れてください。<br>
+    ・一覧のスタッフ名をタップすると、その人の詳細（警告・振り替えの目安・日ごとの表）が開きます。もう一度タップするか「閉じる」で閉じます。確認が終わったら「確認済み」にチェックを入れると、カードが青色になります（確認月ごとに記録）。<br>
+    ・28時間ルールの対象者は「スタッフチェック」で選べます。対象外のスタッフは休憩だけを確認し、7日間の合計は灰色で参考表示します。<br>
+    ・読み込んだCSV、入力した有給時間・手修正・対象者はこのブラウザに自動で残り、画面を更新しても消えません。同じ名前のCSVを読み込むと新しい方に置き換わります。読み込んだCSVを消すときは「クリア」を押してください。別の端末に移すときや念のための控えは「控えを保存」を使ってください。<br>
+    ・前月などのCSVも一緒に入れたときは「確認月」で確認する月を選びます。前月のデータは月初の7日間（前月末をまたぐ分）の合計にだけ使い、警告・振り替え・減らす提案は確認月の中の日だけで出します。<br>
+    ・28時間を超えた月には「こう振り替えていれば問題ありませんでした（目安）」として、はみ出た時間をどの日からどの日へ何時間移せば上限以内に収まったかを表示します。減らす日も移す先も表示している月の中だけで選び、前月の日は動かしません。移す先は近い日から、1日8時間まで・どの7日間も上限を超えない範囲で選びます。振り替えずに減らす場合の目安も開いて見られます。次のシフトづくりの参考にしてください。実際の勤怠記録は変わりません。<br>
+    ・打刻漏れや打刻ミスは、各日の「修正」から出勤・退勤・休憩・労働時間、または有給・休みに直せます。直した日は「手修正」と表示され、表は「実績」（勤怠CSVのまま）と「修正後」の労働時間・7日間合計を並べて表示し、増えたら橙の＋、減ったら青の−で差を出します。上の集計にも実績と修正後の労働時間計を並べます。CSVを読み込み直しても修正が優先されます。「CSVに戻す」で元に戻せます。<br>
+    ・退勤や休憩終了の打刻がない日は「打刻漏れ」として表示し、直すまで合計には入れていません。<br>
+    ・読み込んだ月の初めの数日は、前月分がないと7日間の合計が少なく見えます（表に「前月データなし」と出ます）。<br>
+    ・最終判断は勤怠システムの確定値と社内ルールでご確認ください。
+    </div>
+  </details>
+  </div>
+
+  <div id="pageIdeal" hidden>
+    <div class="drop" id="idealDrop">
+      <b>理想のシフトCSVをここにドロップ（またはタップして選択）</b>
+      <small>実績と同じ形式の勤怠CSVです。月初の7日間は、実績チェックに読み込んだ前月の実績を足して計算します</small>
+      <input type="file" id="idealFile" accept=".csv,text/csv" multiple hidden>
+    </div>
+    <div class="files" id="idealFiles" style="margin-top:8px"></div>
+    <div id="idealOut"><div class="empty">CSVを読み込むと、ここに結果が表示されます</div></div>
+  </div>
+</main>
+
+<script>
+/* ===== core ===== */
+const WD = ["日","月","火","水","木","金","土"];
+
+function parseCSV(text){
+  const rows=[]; let row=[], f="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; }
+      else f+=c;
+    }else{
+      if(c==='"') q=true;
+      else if(c===','){row.push(f);f="";}
+      else if(c==='\n'){row.push(f);rows.push(row);row=[];f="";}
+      else if(c==='\r'){}
+      else f+=c;
+    }
+  }
+  if(f!==""||row.length){row.push(f);rows.push(row);}
+  return rows;
+}
+
+function toMin(t){
+  if(!t) return null;
+  const m=String(t).trim().match(/^(\d{1,2}):(\d{2})$/);
+  return m ? (+m[1])*60+(+m[2]) : null;
+}
+function num(v){ v=(v==null?"":String(v)).trim(); if(v==="") return null; const n=Number(v); return isNaN(n)?null:n; }
+function fmtHM(min){
+  if(min==null) return "-";
+  const s=min<0?"-":""; min=Math.abs(Math.round(min));
+  return s+Math.floor(min/60)+":"+String(min%60).padStart(2,"0");
+}
+function fmtDiff(m){ return (m>0?"+":m<0?"−":"±")+fmtHM(Math.abs(m)); }
+function diffCls(m){ return m>0?"dplus":m<0?"dminus":"dzero"; }
+function fmtH(min){ return (Math.round(min/6)/10).toFixed(1)+"h"; }
+function dkey(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+
+/* CSVの行 → 日次レコード */
+function extractRecords(rows){
+  const h=rows[0].map(s=>s.trim());
+  const idx=(name,nth=0)=>{ let c=-1; for(let i=0;i<h.length;i++){ if(h[i]===name){ if(c+1===nth) return i; c++; } } return -1; };
+  const I={
+    month:idx("月度"), code:idx("従業員コード"), name:idx("従業員名"), type:idx("雇用形態名称"),
+    store:idx("店舗名"), date:idx("日付"), kind:idx("勤務種別"),
+    inT:idx("確定出勤")>=0?idx("確定出勤"):idx("出勤時刻"), outT:idx("確定退勤")>=0?idx("確定退勤"):idx("退勤時刻"),
+    b1s:idx("休入時刻",0), b1e:idx("休終時刻",0), b2s:idx("休入時刻",1), b2e:idx("休終時刻",1),
+    work:idx("労働時間"), brk:idx("休憩時間"), wsIn:idx("W/S出勤"), wsOut:idx("W/S退勤")
+  };
+  if(I.date<0||I.name<0) throw new Error("「日付」「従業員名」の列が見つかりません");
+  const recs=[];
+  for(let r=1;r<rows.length;r++){
+    const row=rows[r]; if(!row||row.length<5) continue;
+    const g=i=>i>=0&&row[i]!=null?String(row[i]).trim():"";
+    const m=g(I.month).match(/(\d{4})\D+(\d{1,2})/);
+    const dm=g(I.date).match(/^(\d{1,2})/);
+    if(!m||!dm) continue;
+    const date=new Date(+m[1],+m[2]-1,+dm[1]);
+    const inM=toMin(g(I.inT)), outM=toMin(g(I.outT));
+    const breaks=[[g(I.b1s),g(I.b1e)],[g(I.b2s),g(I.b2e)]];
+    let missing=[];
+    let brkCalc=0;
+    breaks.forEach(([s,e],k)=>{
+      const a=toMin(s), b=toMin(e);
+      if(a!=null&&b!=null){ brkCalc+=(b>=a?b-a:b+1440-a); }
+      else if(a!=null||b!=null){ missing.push(a!=null?"休憩終了":"休憩開始"); }
+    });
+    if(inM!=null&&outM==null) missing.unshift("退勤");
+    if(inM==null&&outM!=null) missing.unshift("出勤");
+    let work=num(g(I.work)), brk=num(g(I.brk));
+    if(brk==null&&(brkCalc>0)) brk=brkCalc;
+    if(work==null&&inM!=null&&outM!=null){
+      work=(outM>=inM?outM-inM:outM+1440-inM)-(brk||0);
+    }
+    const worked = inM!=null || (work!=null&&work>0);
+    recs.push({
+      code:g(I.code)||g(I.name), name:g(I.name).replace(/　/g," "), type:g(I.type), store:g(I.store),
+      date, key:dkey(date), kind:g(I.kind), inT:g(I.inT), outT:g(I.outT),
+      work: missing.includes("退勤")||missing.includes("出勤") ? null : work,
+      brk: brk==null?0:brk, missing, worked, paid:/有/.test(g(I.kind)), wsIn:g(I.wsIn), wsOut:g(I.wsOut)
+    });
+  }
+  return recs;
+}
+
+function analyze(recs, cfg, ym){
+  const byEmp=new Map();
+  for(const r of recs){
+    if(!byEmp.has(r.code)) byEmp.set(r.code,{code:r.code,name:r.name,type:r.type,store:r.store,days:new Map()});
+    byEmp.get(r.code).days.set(r.key,r); // 同じ日が複数あるときは後から読み込んだCSVを優先
+  }
+  const LIM=cfg.limitH*60, WARN=cfg.warnH*60;
+  const out=[];
+  for(const e of byEmp.values()){
+    const keys=[...e.days.keys()].sort();
+    if(!keys.some(k=>k.startsWith(ym))) continue; // この月にいない人は出さない
+    const first=e.days.get(keys[0]).date, last=e.days.get(keys[keys.length-1]).date;
+    const list=[];
+    for(let d=new Date(first); d<=last; d=addDays(d,1)){
+      const k=dkey(d);
+      const r=e.days.get(k)||{date:new Date(d),key:k,work:null,brk:0,missing:[],worked:false,kind:""};
+      list.push({...applyManual(r,e.name)}); // 計算用の写し（元データに目安などを書き込まない）
+    }
+    list.forEach(r=>{ r.paidMin=null; r.paidMissing=false;
+      if(r.paid){ const pm=paidMin(e.name,r.key); r.paidMin=pm; r.paidMissing=pm==null; } });
+    const W=list.map(r=>(r.work||0)+(r.paidMin||0));
+    // 手修正の前後の差（修正前は打刻漏れなら0として数える）
+    const Worig=list.map((r,i)=>{
+      if(!r.manual) return W[i];
+      const o=r.orig, om=(o.work||0)+(o.paid?(paidMin(e.name,r.key)||0):0);
+      r.origMin=om; r.diff=W[i]-om; r.origMiss=!!(o.missing&&o.missing.length); r.origPaid=!!o.paid; r.origOff=!o.worked&&!o.paid;
+      return om;
+    });
+    const tgt=isTarget(e.name);
+    for(const r of list){
+      r.req=0;
+      if(r.work!=null){
+        if(r.work>cfg.t2*60) r.req=cfg.b2;
+        else if(r.work>cfg.t1*60) r.req=cfg.b1;
+      }
+      r.brkNG = r.work!=null && r.brk < r.req;
+      r.short = r.brkNG ? r.req-r.brk : 0;
+    }
+    const winSums=w=>w.map((_,i)=>{ let s=0; for(let j=Math.max(0,i-6);j<=i;j++) s+=w[j]; return s; });
+    const sums=winSums(W), sumsOrig=winSums(Worig);
+    list.forEach((r,i)=>{
+      r.win=sums[i]; r.winOrig=sumsOrig[i]; r.winFrom=list[Math.max(0,i-6)].date; r.partial=i<6;
+      r.winLv = !tgt?"off":(r.win>LIM?"ng":(r.win>=WARN?"warn":"ok"));
+    });
+    list.forEach((r,i)=>{
+      let mx=0;
+      for(let end=i; end<=Math.min(list.length-1,i+6); end++) mx=Math.max(mx,list[end].win);
+      r.room=Math.max(0,LIM-mx);
+    });
+    // 表示する月の範囲（7日間はその最終日が属する月で数える）
+    const inM=list.map(r=>r.key.startsWith(ym));
+    const view=list.filter((r,i)=>inM[i]);
+    // 目安：この月に終わる7日間がすべて上限以内になるよう、勤務日の時間を減らす案（実績は変えない）
+    const sug=[], moves=[]; let stillOver=0;
+    if(tgt){
+      // 減らしても1日4時間は残す（休みにはしない）
+      const MINSHIFT=240;
+      // 減らすのも移すのも、表示している月の中の日だけ（前月の日は動かさない）
+      const w=W.slice(), soft=list.map((r,j)=>inM[j]?Math.max(0,(r.work||0)-MINSHIFT):0);
+      const canCut=soft;
+      for(let loop=0;loop<80;loop++){
+        const sm=winSums(w);
+        const over=[]; sm.forEach((v,i)=>{ if(inM[i]&&v>LIM) over.push(i); });
+        if(!over.length) break;
+        let best=-1,bc=-1,bw=-1;
+        for(let j=0;j<list.length;j++){
+          if(canCut[j]<=0) continue;
+          const cnt=over.filter(i=>j<=i&&j>=i-6).length;
+          if(cnt>bc||(cnt===bc&&canCut[j]>bw)){ best=j; bc=cnt; bw=canCut[j]; }
+        }
+        if(best<0||bc<=0) break; // 4時間を残す範囲ではこれ以上減らせない
+        const need=Math.max(...over.filter(i=>best<=i&&best>=i-6).map(i=>sm[i]-LIM));
+        const cut=Math.min(canCut[best],need);
+        w[best]-=cut; canCut[best]-=cut;
+        const r=list[best];
+        r.sugCut=(r.sugCut||0)+cut; r.sugWork=(r.work||0)-r.sugCut;
+        if(!sug.includes(r)) sug.push(r);
+      }
+      const afterCut=winSums(w); list.forEach((r,i)=>{ r.win2cut=afterCut[i]; });
+      // 振り替え：減らした時間を、この月のほかの日（1日8時間・どの7日間も上限まで）に移す
+      sug.sort((a,b)=>a.key<b.key?-1:1);
+      const MAXDAY=480;
+      for(const src of sug){
+        let rest=src.sugCut; const si=list.indexOf(src);
+        for(let loop=0;loop<20&&rest>0;loop++){
+          const sm=winSums(w), cands=[];
+          for(let j=0;j<list.length;j++){
+            const r=list[j];
+            if(!inM[j]||r.sugCut||r.paid||(r.missing&&r.missing.length)) continue;
+            let mx=0; for(let end=j;end<=Math.min(list.length-1,j+6);end++) mx=Math.max(mx,sm[end]);
+            const room=Math.min(LIM-mx, MAXDAY-w[j]);
+            const isWork=w[j]>0;
+            if(room<30) continue;
+            if(!isWork&&(room<MINSHIFT||rest<MINSHIFT)) continue; // 休みの日に入れるのは4時間以上入れるときだけ
+            cands.push({j,room,isWork,all:room>=rest,dist:Math.abs(j-si)});
+          }
+          if(!cands.length) break;
+          // 1日でまとめて受けられる日 → 近い日 → 勤務のある日 の順
+          cands.sort((a,b)=>(b.all-a.all)||(a.dist-b.dist)||(b.isWork-a.isWork));
+          const c=cands[0], amt=Math.min(rest,c.room), r=list[c.j];
+          w[c.j]+=amt; rest-=amt;
+          r.addIn=(r.addIn||0)+amt; r.addWork=(r.work||0)+r.addIn;
+          moves.push({from:src,to:r,amt});
+        }
+        src.unmoved=rest;
+      }
+      const after=winSums(w); list.forEach((r,i)=>{ r.win2=after[i]; });
+      stillOver=Math.max(0,...after.filter((v,i)=>inM[i]).map(v=>v-LIM));
+      sug.sort((a,b)=>a.key<b.key?-1:1);
+    }
+    let maxWin={sum:-1};
+    view.forEach(r=>{ if(r.win>maxWin.sum) maxWin={sum:r.win,from:r.winFrom,to:r.date,partial:r.partial}; });
+    const brkNG=view.filter(r=>r.brkNG), miss=view.filter(r=>r.missing&&r.missing.length), paidMiss=tgt?view.filter(r=>r.paidMissing):[];
+    const overWins=tgt?view.filter(r=>r.win>LIM):[], warnWins=tgt?view.filter(r=>r.win>=WARN&&r.win<=LIM):[];
+    const manDays=view.filter(r=>r.manual), manDiff=manDays.reduce((a,r)=>a+(r.diff||0),0);
+    const total=view.reduce((a,r)=>a+(r.work||0)+(r.paidMin||0),0), workDays=view.filter(r=>r.work>0).length;
+    const lv = (brkNG.length||overWins.length)?"ng":((warnWins.length||miss.length||paidMiss.length)?"warn":"ok");
+    out.push({...e,manDays,manDiff,stillOver,tgt,list,view,sug,moves,brkNG,miss,paidMiss,overWins,warnWins,maxWin,total,workDays,lv});
+  }
+  return out.sort((a,b)=>({ng:0,warn:1,ok:2}[a.lv]-{ng:0,warn:1,ok:2}[b.lv])||a.name.localeCompare(b.name,"ja"));
+}
+/* 有給時間（端末に保存） */
+const YKEY="kinmu-yukyu-v1";
+let yukyu={};
+try{ yukyu=JSON.parse(SuiteLS.getItem(YKEY)||"{}")||{}; }catch(_){ yukyu={}; }
+function ykey(name,dk){ return String(name||"").replace(/[\s\u3000]/g,"")+"|"+dk; }
+function hoursToMin(raw){
+  const s=String(raw==null?"":raw).replace(/[０-９：．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).trim();
+  if(s==="") return null;
+  let m=s.match(/^(\d{1,2}):(\d{2})$/); if(m) return (+m[1])*60+(+m[2]);
+  if(/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s)*60);
+  return null;
+}
+function paidMin(name,dk){ return hoursToMin(yukyu[ykey(name,dk)]); }
+/* 28時間の対象スタッフ（端末に保存。未設定は対象） */
+const TKEY="kinmu-target-v1";
+let target={};
+try{ target=JSON.parse(SuiteLS.getItem(TKEY)||"{}")||{}; }catch(_){ target={}; }
+function isTarget(name){ const k=String(name||"").replace(/[\s　]/g,"");
+  if(window.SUITE){ if(k in target) return target[k]!==false; const r=suiteRoster(); if(k in r) return r[k]; return true; }
+  return target[k]!==false; }
+let _sr=null,_srT=0;
+function suiteRoster(){ if(_sr&&Date.now()-_srT<4000) return _sr; const m={};
+  try{ const st=(JSON.parse(SuiteLS.getItem("shiftapp-local-v1")||"{}").store)||{};
+    for(const p in st){ if(/^stores\/[^/]+\/staff\/[^/]+$/.test(p)){ const v=st[p]; if(v&&v.name&&v.active!==false) m[String(v.name).replace(/[\s　]/g,"")]=!!v.limit28; } } }catch(_){}
+  _sr=m; _srT=Date.now(); return m; }
+function saveTarget(){ try{ SuiteLS.setItem(TKEY,JSON.stringify(target)); }catch(_){} }
+/* 手動修正（端末に保存） */
+const MKEY="kinmu-manual-v1";
+let manual={};
+try{ manual=JSON.parse(SuiteLS.getItem(MKEY)||"{}")||{}; }catch(_){ manual={}; }
+function saveManual(){ try{ SuiteLS.setItem(MKEY,JSON.stringify(manual)); }catch(_){} }
+function applyManual(r,name){
+  const ov=manual[ykey(name,r.key)]; if(!ov) return r;
+  const x={...r, manual:true, orig:r, missing:[]};
+  if(ov.kind==="休み"){ Object.assign(x,{kind:"休み",inT:"",outT:"",work:null,brk:0,worked:false,paid:false}); }
+  else if(ov.kind==="有給"){ Object.assign(x,{kind:"有休",inT:"",outT:"",work:null,brk:0,worked:false,paid:true}); }
+  else{
+    x.kind="勤務"; x.paid=false; x.inT=ov.inT||""; x.outT=ov.outT||""; x.brk=Number(ov.brk)||0;
+    const a=toMin(x.inT), b=toMin(x.outT); let w=hoursToMin(ov.work);
+    if(w==null&&a!=null&&b!=null) w=(b>=a?b-a:b+1440-a)-x.brk;
+    x.work=w; x.worked=w!=null&&w>0;
+    if(w==null) x.missing=[a==null?"出勤":"退勤"];
+  }
+  return x;
+}
+/* ===== /core ===== */
+
+/* ===== UI ===== */
+let allRecs=[], fileNames=[];
+let selMonth=""; try{ selMonth=SuiteLS.getItem("kinmu-month")||""; }catch(_){}
+let openEmp=null; // 詳細を開いているスタッフ
+const DKEY="kinmu-checked-v1";
+let checked={}; // 名前|年月 → true（確認済み）
+try{ checked=JSON.parse(SuiteLS.getItem(DKEY)||"{}")||{}; }catch(_){ checked={}; }
+function saveChecked(){ try{ SuiteLS.setItem(DKEY,JSON.stringify(checked)); }catch(_){} }
+function nk(n){ return String(n||"").replace(/[\s\u3000]/g,""); }
+const $=id=>document.getElementById(id);
+function cfg(){ return {limitH:+$("limitH").value||28,warnH:+$("warnH").value||0,t1:+$("t1").value,b1:+$("b1").value,t2:+$("t2").value,b2:+$("b2").value}; }
+function md(d){ return (d.getMonth()+1)+"/"+d.getDate()+"("+WD[d.getDay()]+")"; }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function readFile(file){
+  const buf=await file.arrayBuffer();
+  let text;
+  try{ text=new TextDecoder("utf-8",{fatal:true}).decode(buf); }
+  catch(_){ text=new TextDecoder("shift_jis").decode(buf); }
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  return text;
+}
+/* 読み込んだCSVは端末に保存し、開き直しても残す */
+const CKEY="kinmu-csv-v1";
+let csvFiles=[]; // [{name,text,at}]
+function rebuild(){
+  allRecs=[]; fileNames=[];
+  for(const f of csvFiles){
+    try{ const recs=extractRecords(parseCSV(f.text)); allRecs=allRecs.concat(recs); fileNames.push(f.name+"（"+recs.length+"行）"); }
+    catch(err){ fileNames.push(f.name+"（読み込めませんでした）"); }
+  }
+}
+function saveCsv(){
+  try{ SuiteLS.setItem(CKEY,JSON.stringify(csvFiles)); return true; }
+  catch(_){ alert("端末に保存できませんでした。画面を更新すると読み込んだCSVは消えます"); return false; }
+}
+async function handleFiles(files){
+  for(const f of files){
+    try{
+      const text=await readFile(f);
+      extractRecords(parseCSV(text)); // 形式チェック
+      csvFiles=csvFiles.filter(x=>x.name!==f.name&&x.text!==text); // 同じファイルは新しい方に置き換え
+      csvFiles.push({name:f.name,text,at:Date.now()});
+    }catch(err){ alert(f.name+" を読み込めませんでした："+err.message); }
+  }
+  saveCsv(); rebuild(); render();
+}
+
+function render(){
+  renderTargets();
+  const wasOpen=!!($("files").querySelector("details")||{}).open;
+  $("files").innerHTML = fileNames.length ? `<details ${wasOpen?"open":""}><summary style="cursor:pointer">CSV ${fileNames.length}件 読み込み済み（タップで表示・外す）</summary><div style="margin-top:4px">`+fileNames.map((n,i)=>`<span class="fchip">${esc(n)}<button class="fx" data-i="${i}" title="このCSVを外す">×</button></span>`).join("")+`</div></details>` : "";
+  $("files").querySelectorAll(".fx").forEach(b=>b.onclick=()=>{
+    const f=csvFiles[+b.dataset.i]; if(!f||!confirm(f.name+" を外しますか？")) return;
+    csvFiles.splice(+b.dataset.i,1); saveCsv(); rebuild(); render(); });
+  if(!allRecs.length){ $("out").innerHTML='<div class="empty">CSVを読み込むと、ここに結果が表示されます</div>'; return; }
+  const c=cfg(), LIM=c.limitH*60;
+  const months=[...new Set(allRecs.map(r=>r.key.slice(0,7)))].sort();
+  if(!months.includes(selMonth)) selMonth=months[months.length-1];
+  const res=analyze(allRecs,c,selMonth);
+  const ym2=m=>m.replace("-","年").replace(/年0?/,"年")+"月";
+  let h=`<div class="months"><span style="font-weight:700;color:var(--ink)">確認月</span>
+    <select id="monthSel" class="no-print">${months.map(m=>`<option value="${m}" ${m===selMonth?"selected":""}>${ym2(m)}</option>`).join("")}</select>
+    <span class="print-only" style="font-weight:700;color:var(--ink)">${ym2(selMonth)}</span>
+    ${months.some(m=>m<selMonth)?`<span>前月のデータは、月をまたぐ7日間の合計にだけ使います。確認・提案は${ym2(selMonth)}の中だけです</span>`:""}</div>`;
+  const nDone=res.filter(e=>checked[nk(e.name)+"|"+selMonth]).length;
+  h+=`<div class="files" style="margin:2px 0 8px">スタッフ名をタップすると詳細が開きます　確認済み ${nDone} / ${res.length}人</div>`;
+  if(openEmp&&!res.some(e=>nk(e.name)===openEmp)) openEmp=null;
+  h+='<div class="overview">';
+  res.forEach((e,i)=>{
+    const chips=[];
+    chips.push(e.brkNG.length?`<span class="chip c-ng">休憩不足 ${e.brkNG.length}日</span>`:`<span class="chip c-ok">休憩OK</span>`);
+    if(!e.tgt) chips.push(`<span class="chip" style="background:#eee;color:#777">${c.limitH}h対象外</span>`);
+    else if(e.overWins.length) chips.push(`<span class="chip c-ng">${c.limitH}h超え</span>`);
+    else if(e.warnWins.length) chips.push(`<span class="chip c-warn">${c.limitH}h間近</span>`);
+    else chips.push(`<span class="chip c-ok">${c.limitH}h以内</span>`);
+    if(e.miss.length) chips.push(`<span class="chip c-miss">打刻漏れ ${e.miss.length}日</span>`);
+    if(e.manDays.length) chips.push(`<span class="chip c-miss">手修正 ${e.manDays.length}日　実績 ${fmtHM(e.total-e.manDiff)} → 修正後 ${fmtHM(e.total)}（<span class="${diffCls(e.manDiff)}">${fmtDiff(e.manDiff)}</span>）</span>`);
+    if(e.paidMiss.length) chips.push(`<span class="chip c-warn">有給時間 未入力 ${e.paidMiss.length}日</span>`);
+    const k=nk(e.name), done=!!checked[k+"|"+selMonth];
+    h+=`<div class="ov ${e.lv} ${done?"done":""} ${openEmp===k?"open":""}" data-open="${esc(k)}">
+      <label class="chk no-print" title="確認済みにする"><input type="checkbox" data-chk="${esc(k)}" ${done?"checked":""}> 確認済み</label>
+      <div class="nm">${esc(e.name)}</div>
+      <div class="meta">${esc(e.type)}　${e.tgt?"最大7日合計 "+fmtHM(e.maxWin.sum):"休憩のみチェック"}</div>
+      <div class="chips">${chips.join("")}</div></div>`;
+  });
+  h+='</div>';
+
+  res.forEach((e,i)=>{
+    if(nk(e.name)!==openEmp) return; // 開いている人だけ詳細を出す
+    const hasMan=e.manDays.length>0; // 手修正がある人は「実績」と「修正後」を並べて表示
+    const mw=e.maxWin, mwLv=!e.tgt?"":(mw.sum>LIM?"ng":(mw.sum>=c.warnH*60?"warn":"ok"));
+    h+=`<section class="emp" id="empDetail">
+      <button class="btn mini no-print" data-close="1" style="float:right">閉じる</button>
+      <h2>${esc(e.name)}${e.tgt?"":' <span class="chip" style="background:#eee;color:#777;font-size:12px">28h対象外</span>'}</h2>
+      <div class="files">${esc(e.store)}　${esc(e.type)}　従業員コード ${esc(e.code)}</div>
+      <div class="sum">
+        <div class="kpi ${mwLv}"><div class="l">いちばん多い7日間${e.tgt?"":"（28h対象外）"}</div><div class="v">${fmtHM(mw.sum)}</div><div class="l">${md(mw.from)}〜${md(mw.to)}${mw.partial?"（前月データなし）":""}${e.manDays.length?`<br>実績のみなら最大 ${fmtHM(Math.max(...e.view.map(r=>r.winOrig)))}`:""}</div></div>
+        <div class="kpi ${e.brkNG.length?"ng":"ok"}"><div class="l">休憩不足の日</div><div class="v">${e.brkNG.length}日</div></div>
+        <div class="kpi ${e.miss.length?"warn":"ok"}"><div class="l">打刻漏れ</div><div class="v">${e.miss.length}日</div></div>
+        ${e.manDays.length?`
+        <div class="kpi"><div class="l">実績の労働時間計</div><div class="v">${fmtHM(e.total-e.manDiff)}</div><div class="l">勤怠CSVのまま</div></div>
+        <div class="kpi" style="background:#f1ecfb"><div class="l">修正後の労働時間計</div><div class="v">${fmtHM(e.total)}</div><div class="l">出勤 ${e.workDays}日</div></div>
+        <div class="kpi"><div class="l">差（修正後 − 実績）</div><div class="v ${diffCls(e.manDiff)}">${fmtDiff(e.manDiff)}</div><div class="l">${e.manDays.map(r=>`${r.date.getDate()}日 <span class="${diffCls(r.diff)}">${fmtDiff(r.diff)}</span>`).join("　")}</div></div>`
+        :`<div class="kpi"><div class="l">この月の労働時間 / 出勤日数</div><div class="v">${fmtHM(e.total)}</div><div class="l">${e.workDays}日</div></div>`}
+      </div>`;
+    const al=[];
+    e.brkNG.forEach(r=>al.push(`<li style="background:var(--ng-bg)">${md(r.date)}　労働 ${fmtHM(r.work)} に対して休憩 ${r.brk}分（必要 ${r.req}分、${r.short}分不足）</li>`));
+    if(e.overWins.length){
+      const list=e.overWins.map(r=>`${md(r.winFrom)}〜${md(r.date)}　${fmtHM(r.win)}（${fmtHM(r.win-LIM)} 超過）`);
+      al.push(`<li style="background:var(--ng-bg)">${c.limitH}時間を超えた7日間が ${e.overWins.length}通りあります<br><span style="line-height:1.9">${list.join("<br>")}</span></li>`);
+    }else if(e.warnWins.length){
+      const r=e.warnWins.reduce((a,b)=>b.win>a.win?b:a);
+      al.push(`<li style="background:var(--warn-bg)">上限まで残りわずかの7日間があります。${md(r.winFrom)}〜${md(r.date)} で ${fmtHM(r.win)}（残り ${fmtHM(LIM-r.win)}）</li>`);
+    }
+    e.miss.forEach(r=>al.push(`<li style="background:var(--miss-bg)">${md(r.date)}　${r.missing.join("・")}の打刻がありません。表の「修正」から時間を入れるか、確定後にもう一度読み込んでください</li>`));
+    e.paidMiss.forEach(r=>al.push(`<li style="background:var(--warn-bg)">${md(r.date)}　有給の時間が未入力です。表の「労働」欄に時間を入れると7日間の合計に入ります</li>`));
+    if(!al.length) al.push(`<li style="background:var(--ok-bg)">問題は見つかりませんでした</li>`);
+    h+=`<ul class="alerts">${al.join("")}</ul>`;
+    if(e.sug.length){
+      const tot=e.sug.reduce((a,r)=>a+r.sugCut,0), moved=e.moves.reduce((a,m)=>a+m.amt,0), left=tot-moved;
+      const dd=r=>md(r.date);
+      h+=`<div class="sugbox"><div class="sugt">${e.stillOver>0?"こう振り替えていれば超過を減らせました（目安）":"こう振り替えていれば問題ありませんでした（目安）"}</div>`;
+      if(e.moves.length){
+        h+=`<table class="sugtbl"><thead><tr><th>はみ出た日</th><th>実際 → 目安</th><th>移す時間</th><th></th><th>移す先</th><th>実際 → 目安</th></tr></thead><tbody>
+          ${e.moves.map(m=>`<tr><td>${dd(m.from)}</td><td>${fmtHM(m.from.work)} → <b>${m.from.sugWork>0?fmtHM(m.from.sugWork):"休み"}</b></td>
+            <td class="bad">${fmtHM(m.amt)}</td><td>→</td><td class="sugv">${dd(m.to)}</td>
+            <td>${m.to.work?fmtHM(m.to.work):"休み"} → <b>${fmtHM(m.to.addWork)}</b></td></tr>`).join("")}
+          ${e.sug.filter(r=>r.unmoved>0).map(r=>`<tr><td>${dd(r)}</td><td>${fmtHM(r.work)} → <b>${r.sugWork>0?fmtHM(r.sugWork):"休み"}</b></td>
+            <td class="bad">${fmtHM(r.unmoved)}</td><td>→</td><td colspan="2" style="color:var(--sub)">移せる日がないので減らす</td></tr>`).join("")}
+          </tbody></table>`;
+        h+=`<div class="sugn" style="color:var(--ink);font-size:13px">${left>0?`${fmtHM(moved)} を振り替えて、移せる日がない ${fmtHM(left)} を減らせば`:`はみ出た ${fmtHM(tot)} をすべて振り替えれば、労働時間の合計を変えずに`}${e.stillOver>0?`超過は小さくなりますが、1日4時間を残す範囲では収まりきらず、まだ最大 ${fmtHM(e.stillOver)} 超えます。`:`この月のどの7日間も${c.limitH}時間以内に収まりました。`}</div>`;
+      }else{
+        h+=`<div class="sugn" style="color:var(--ink);font-size:13px">この月の中には、はみ出た時間を受け入れられる日がありませんでした。下の「減らす場合」をご覧ください。${e.stillOver>0?`1日4時間を残す範囲では収まりきらず、まだ最大 ${fmtHM(e.stillOver)} 超えます。`:""}</div>`;
+      }
+      h+=`<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">減らす場合の目安（振り替えずに削るとき）</summary>
+        <table class="sugtbl" style="margin-top:6px"><thead><tr><th>日付</th><th>実際の労働</th><th></th><th>目安</th><th>減らす時間</th></tr></thead><tbody>
+        ${e.sug.map(r=>`<tr><td>${dd(r)}</td><td>${fmtHM(r.work)}</td><td>→</td><td class="sugv">${r.sugWork>0?fmtHM(r.sugWork):"休み"}</td><td class="bad">−${fmtHM(r.sugCut)}</td></tr>`).join("")}
+        </tbody></table></details>
+        <div class="sugn">はみ出た7日間に重なるこの月の日を1日4時間以上は残して減らし（休みにはしません。前月の日も動かしません）、その分を近い日から、1日8時間まで・どの7日間も${c.limitH}時間を超えない範囲で移す案です。休みの日に入れる場合は4時間以上入れられる日だけを選びます。実際の勤怠記録は変わりません。表の「労働」欄にも目安を表示しています。</div></div>`;
+    }
+
+    h+=`<div class="tbl-wrap"><table><thead><tr>
+      <th>日付</th><th>種別</th><th>出勤</th><th>退勤</th>${hasMan?'<th>労働<br>（実績）</th><th class="mcol">労働<br>（修正後）</th>':"<th>労働</th>"}<th>休憩</th><th>必要休憩</th><th>休憩判定</th>
+      ${hasMan?'<th>7日間合計<br>（実績）</th><th class="mcol">この日までの7日間合計<br>（修正後）</th>':"<th>この日までの7日間合計</th>"}<th>追加できる時間</th><th class="no-print">修正</th></tr></thead><tbody>`;
+    e.view.forEach(r=>{
+      const wd=r.date.getDay();
+      const origTxt = !r.manual ? (r.paid?(r.paidMin!=null?"有給 "+fmtHM(r.paidMin):"有給"):(r.work?fmtHM(r.work):(r.missing&&r.missing.length?"打刻漏れ":"")))
+        : (r.origMiss?"打刻漏れ":r.origPaid?"有給 "+fmtHM(r.origMin):r.origOff?"":fmtHM(r.origMin));
+      const off=!r.worked;
+      let st;
+      if(r.missing&&r.missing.length) st=`<span class="st c-miss">打刻漏れ</span>`;
+      else if(r.work==null||r.work===0) st="";
+      else if(r.brkNG) st=`<span class="st c-ng">${r.short}分不足</span>`;
+      else st=`<span class="st c-ok">OK</span>`;
+      const pct=Math.min(100,r.win/(LIM*1.15)*100), limPos=100/1.15;
+      const mk=ykey(e.name,r.key);
+      if(editKey===mk){ h+=editRowHTML(r,e.name,mk,hasMan?origTxt:null); return; }
+      const manBadge=r.manual?`<span class="st c-miss" title="元：${esc((r.orig.kind||"記録なし")+" "+(r.orig.inT||"")+"-"+(r.orig.outT||"")+" 休憩"+(r.orig.brk||0)+"分")}">手修正</span> `:"";
+      h+=`<tr class="${off?"off":""} ${wd===0?"sun":wd===6?"sat":""} ${r.sugCut?"sugrow":""} ${r.addIn?"addrow":""}">
+        <td>${md(r.date)}</td><td>${manBadge}${r.paid?'<span class="st c-warn">'+esc(r.kind)+'</span>':esc(r.kind||"")}</td><td>${esc(r.inT||"")}</td><td>${esc(r.outT||"")}</td>
+        ${hasMan?`<td class="${r.manual?"ocell":""}">${origTxt}</td>`:""}<td class="${hasMan?"mcol":""}">${r.paid?`<input class="pin yk" data-name="${esc(e.name)}" data-key="${r.key}" value="${esc(yukyu[ykey(e.name,r.key)]||"")}" placeholder="有給 時間" inputmode="decimal" style="width:80px">`:(r.work?fmtHM(r.work):"")+(r.manual?`<span class="dcell"><span class="dbadge ${diffCls(r.diff)}">${fmtDiff(r.diff)}</span></span>`:"")+(r.sugCut?`<span class="sugcell">目安 ${r.sugWork>0?fmtHM(r.sugWork):"休み"}（−${fmtHM(r.sugCut)}）</span>`:"")+(r.addIn?`<span class="sugcell" style="color:var(--ok)">目安 ${fmtHM(r.addWork)}（+${fmtHM(r.addIn)}）</span>`:"")}</td><td>${r.worked&&r.brk!=null?r.brk+"分":""}</td>
+        <td>${r.req?r.req+"分":""}</td><td>${st}</td>
+        ${hasMan?`<td class="${r.win!==r.winOrig?"ocell":""}"><span class="${e.tgt&&r.winOrig>LIM?"bad":""}">${fmtHM(r.winOrig)}</span></td>`:""}<td class="${hasMan?"mcol":""}"><div class="bar"><i class="${r.winLv}" style="width:${pct}%"></i><b class="lim" style="left:${limPos}%"></b><span>${fmtHM(r.win)}${r.win>LIM&&e.tgt?"　"+fmtHM(r.win-LIM)+"超過":""}${r.partial?" ※前月データなし":""}</span></div>${r.win!==r.winOrig?`<span class="rng" style="color:var(--sub)">実績との差 <span class="${diffCls(r.win-r.winOrig)}">${fmtDiff(r.win-r.winOrig)}</span></span>`:""}${r.win>LIM&&e.tgt?`<span class="rng">${md(r.winFrom)}〜${md(r.date)}${r.win2!=null?"　目安どおりなら "+fmtHM(r.win2):""}</span>`:""}</td>
+        <td>${fmtHM(r.room)}</td>
+        <td class="no-print"><button class="btn mini" data-act="edit" data-k="${esc(mk)}">修正</button></td></tr>`;
+    });
+    h+=`</tbody></table></div></section>`;
+  });
+  $("out").innerHTML=h;
+  $("out").querySelectorAll("[data-chk]").forEach(cb=>{
+    cb.onclick=ev=>ev.stopPropagation();
+    cb.onchange=()=>{ const key=cb.dataset.chk+"|"+selMonth; if(cb.checked) checked[key]=true; else delete checked[key]; saveChecked(); render(); };
+  });
+  $("out").querySelectorAll(".chk").forEach(l=>l.onclick=ev=>ev.stopPropagation());
+  $("out").querySelectorAll("[data-open]").forEach(card=>card.onclick=()=>{
+    openEmp = openEmp===card.dataset.open ? null : card.dataset.open; editKey=null; render();
+    const d=$("empDetail"); if(d) d.scrollIntoView({behavior:"smooth",block:"start"});
+  });
+  const cl=$("out").querySelector("[data-close]"); if(cl) cl.onclick=()=>{ openEmp=null; editKey=null; render(); };
+  $("monthSel").onchange=e=>{ selMonth=e.target.value; try{SuiteLS.setItem("kinmu-month",selMonth);}catch(_){} editKey=null; render(); };
+  const ed=$("out").querySelector("tr.editing");
+  if(ed){ const kind=ed.querySelector(".m-kind"), sync=()=>ed.querySelectorAll(".m-time").forEach(i=>i.disabled=kind.value!=="勤務");
+    kind.onchange=sync; sync(); }
+  $("out").querySelectorAll("input.yk").forEach(inp=>{
+    inp.addEventListener("change",()=>{
+      const k=ykey(inp.dataset.name,inp.dataset.key), v=inp.value.trim();
+      if(v) yukyu[k]=v; else delete yukyu[k];
+      try{ SuiteLS.setItem(YKEY,JSON.stringify(yukyu)); }catch(_){}
+      const y=window.scrollY; render(); window.scrollTo(0,y);
+    });
+    inp.addEventListener("keydown",e=>{ if(e.key==="Enter") inp.blur(); });
+  });
+}
+
+/* ===== 手動修正の入力行 ===== */
+let editKey=null;
+function pad5(t){ const m=String(t||"").match(/^(\d{1,2}):(\d{2})$/); if(!m) return ""; const h=+m[1]%24; return String(h).padStart(2,"0")+":"+m[2]; }
+function editRowHTML(r,name,mk,origTxt){
+  const ov=manual[mk]||{};
+  const kind=ov.kind||(r.paid?"有給":(r.worked||r.inT?"勤務":"勤務"));
+  const opt=["勤務","有給","休み"].map(k=>`<option ${k===kind?"selected":""}>${k}</option>`).join("");
+  return `<tr class="editing" data-k="${esc(mk)}">
+    <td>${md(r.date)}</td>
+    <td><select class="m-kind">${opt}</select></td>
+    <td><input type="time" class="m-in m-time" value="${pad5(r.inT)}"></td>
+    <td><input type="time" class="m-out m-time" value="${pad5(r.outT)}"></td>
+    ${origTxt!=null?`<td>${origTxt}</td>`:""}<td><input type="text" class="m-work m-time" value="${esc(ov.work||"")}" placeholder="自動" inputmode="decimal" style="width:70px"></td>
+    <td><input type="number" class="m-brk m-time" value="${r.brk||0}" min="0" step="5" style="width:64px">分</td>
+    <td colspan="${origTxt!=null?5:4}" class="l" style="font-size:12px;color:var(--sub);white-space:normal">労働が空欄なら退勤−出勤−休憩で自動計算</td>
+    <td class="no-print"><div style="display:flex;flex-direction:column;gap:4px">
+      <button class="btn mini" data-act="save" style="background:#22201c;color:#fff">保存</button>
+      <button class="btn mini" data-act="cancel">やめる</button>
+      ${manual[mk]?'<button class="btn mini" data-act="reset">CSVに戻す</button>':""}
+    </div></td></tr>`;
+}
+document.addEventListener("click",ev=>{
+  const b=ev.target.closest("button[data-act]"); if(!b||!$("out").contains(b)) return;
+  const act=b.dataset.act, y=window.scrollY;
+  if(act==="edit"){ editKey=b.dataset.k; }
+  else if(act==="cancel"){ editKey=null; }
+  else if(act==="reset"){ delete manual[editKey]; saveManual(); editKey=null; }
+  else if(act==="save"){
+    const tr=b.closest("tr.editing"), q=c=>tr.querySelector(c).value.trim();
+    const kind=q(".m-kind"), o={kind};
+    if(kind==="勤務"){
+      o.inT=q(".m-in"); o.outT=q(".m-out"); o.brk=q(".m-brk")||"0"; o.work=q(".m-work");
+      if(o.work&&hoursToMin(o.work)==null){ alert("労働時間は 6 や 5.5、5:30 の形で入れてください"); return; }
+      if(!o.work&&(!o.inT||!o.outT)){ alert("出勤と退勤を入れるか、労働時間を入れてください"); return; }
+    }
+    manual[editKey]=o; saveManual(); editKey=null;
+  }
+  render(); window.scrollTo(0,y);
+});
+
+/* ===== スタッフ（28時間の対象者） ===== */
+function staffKeys(){
+  const m=new Map();
+  for(const r of allRecs){ const k=String(r.name||"").replace(/[\s\u3000]/g,""); if(!m.has(k)) m.set(k,r.name); }
+  return [...m.entries()].sort((a,b)=>a[1].localeCompare(b[1],"ja"));
+}
+function renderTargets(){
+  const list=staffKeys();
+  const on=list.filter(([k])=>isTarget(k)).length;
+  $("targetSum").textContent = list.length ? `対象 ${on}人 ／ 全${list.length}人` : "（CSVを読み込むと表示されます）";
+  $("targetList").innerHTML=list.map(([k,n])=>`<label style="font-size:14px;cursor:pointer"><input type="checkbox" data-k="${esc(k)}" ${isTarget(k)?"checked":""} style="width:18px;height:18px;vertical-align:middle"> ${esc(n)}</label>`).join("");
+  $("targetList").querySelectorAll("input").forEach(cb=>cb.onchange=()=>{
+    if(cb.checked){ if(window.SUITE) target[cb.dataset.k]=true; else delete target[cb.dataset.k]; } else target[cb.dataset.k]=false;
+    saveTarget(); const y=window.scrollY; render(); window.scrollTo(0,y);
+  });
+}
+
+/* ===== 控え（有給時間・手修正・対象者） ===== */
+$("exportBk").onclick=()=>{
+  const blob=new Blob([JSON.stringify({yukyu,manual,target,checked},null,1)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="kinmu-check-"+dkey(new Date())+".json"; a.click();
+};
+$("importBkBtn").onclick=()=>$("importBk").click();
+$("importBk").onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{ const d=JSON.parse(await f.text());
+    if(d.yukyu){ Object.assign(yukyu,d.yukyu); try{ SuiteLS.setItem(YKEY,JSON.stringify(yukyu)); }catch(_){} }
+    if(d.manual){ Object.assign(manual,d.manual); saveManual(); }
+    if(d.target){ Object.assign(target,d.target); saveTarget(); }
+    if(d.checked){ Object.assign(checked,d.checked); saveChecked(); }
+    render(); }catch(_){ alert("控えファイルを読み込めませんでした"); }
+  e.target.value="";
+};
+
+/* ===== 理想確認（理想シフトのCSV） ===== */
+const IKEY="kinmu-ideal-csv-v1";
+let idealFiles=[]; try{ idealFiles=JSON.parse(SuiteLS.getItem(IKEY)||"[]")||[]; }catch(_){ idealFiles=[]; }
+let idealOpen=null, idealMonth="";
+function saveIdeal(){ try{ SuiteLS.setItem(IKEY,JSON.stringify(idealFiles)); }catch(_){ alert("端末に保存できませんでした"); } }
+function rangeMin(a,b){ // 時間帯 → 実働（規定の休憩を引く）
+  const x=toMin(a), y=toMin(b); if(x==null||y==null) return null;
+  const span=y>x?y-x:y+1440-x, c=cfg();
+  const brk= span-c.b2>c.t2*60?c.b2 : span>c.t1*60?c.b1 : 0;
+  return span-brk;
+}
+function idealMinutes(r,name){
+  if(r.paid) return {min:paidMin(name,r.key)||0, paid:true, paidMissing:paidMin(name,r.key)==null};
+  if(r.work!=null&&r.work>0) return {min:r.work, inT:r.inT, outT:r.outT};
+  const w=rangeMin(r.wsIn,r.wsOut); if(w!=null) return {min:w, inT:r.wsIn, outT:r.wsOut, ws:true};
+  if(r.inT&&!r.outT) return {min:0, missing:true, inT:r.inT};
+  return {min:0, off:true};
+}
+function renderIdeal(){
+  const c=cfg(), LIM=c.limitH*60, WARN=c.warnH*60;
+  const recs=[]; const names=[];
+  for(const f of idealFiles){ try{ const rs=extractRecords(parseCSV(f.text)); recs.push(...rs); names.push(f.name+"（"+rs.length+"行）"); }catch(_){ names.push(f.name+"（読み込めませんでした）"); } }
+  const wasOpen=!!($("idealFiles").querySelector("details")||{}).open;
+  $("idealFiles").innerHTML = names.length ? `<details ${wasOpen?"open":""}><summary style="cursor:pointer">CSV ${names.length}件 読み込み済み（タップで表示・外す）</summary><div style="margin-top:4px">`+names.map((n,i)=>`<span class="fchip">${esc(n)}<button class="fx" data-ii="${i}">×</button></span>`).join("")+`</div></details>` : "";
+  $("idealFiles").querySelectorAll("[data-ii]").forEach(b=>b.onclick=()=>{ const f=idealFiles[+b.dataset.ii]; if(!f||!confirm(f.name+" を外しますか？")) return; idealFiles.splice(+b.dataset.ii,1); saveIdeal(); renderIdeal(); });
+  if(!recs.length){ $("idealOut").innerHTML='<div class="empty">CSVを読み込むと、ここに結果が表示されます</div>'; return; }
+  const months=[...new Set(recs.map(r=>r.key.slice(0,7)))].sort();
+  if(!months.includes(idealMonth)) idealMonth=months[months.length-1];
+  const ym=idealMonth;
+  // 実績（実績チェックに読み込んだCSV、手修正込み）を名前→日付で
+  const act=new Map();
+  for(const r of allRecs){ const k=nk(r.name); if(!act.has(k)) act.set(k,new Map()); act.get(k).set(r.key,applyManual(r,r.name)); }
+  const byName=new Map();
+  for(const r of recs){ const k=nk(r.name); if(!byName.has(k)) byName.set(k,{name:r.name,type:r.type,d:new Map()}); byName.get(k).d.set(r.key,r); }
+  const [Y,M]=ym.split("-").map(Number), first=new Date(Y,M-1,1), last=new Date(Y,M,0);
+  const res=[];
+  for(const [k,e] of byName){
+    if(![...e.d.keys()].some(x=>x.startsWith(ym))) continue;
+    const tgt=isTarget(e.name), a=act.get(k);
+    const days=[];
+    for(let d=addDays(first,-6); d<=last; d=addDays(d,1)){
+      const dk=dkey(d), inM=d>=first;
+      const r=e.d.get(dk);
+      let v, src="理想";
+      if(r) v=idealMinutes(r,e.name);
+      else if(!inM&&a&&a.has(dk)){ const ar=a.get(dk); v={min:(ar.work||0)+(ar.paid?(paidMin(e.name,dk)||0):0), inT:ar.inT, outT:ar.outT, paid:ar.paid}; src="実績"; }
+      else { v={min:0,off:true,none:!inM}; src=inM?"理想":"なし"; }
+      days.push({date:new Date(d),key:dk,inM,v,src});
+    }
+    const W=days.map(x=>x.v.min);
+    days.forEach((x,i)=>{ let s=0; for(let j=Math.max(0,i-6);j<=i;j++) s+=W[j]; x.win=s; x.from=days[Math.max(0,i-6)].date; });
+    const view=days.filter(x=>x.inM);
+    const over=tgt?view.filter(x=>x.win>LIM):[], warn=tgt?view.filter(x=>x.win>=WARN&&x.win<=LIM):[];
+    const mx=view.reduce((m,x)=>x.win>m.win?x:m,view[0]);
+    const prevUsed=days.some(x=>!x.inM&&x.src==="実績"), prevNone=days.filter(x=>!x.inM).every(x=>x.src==="なし");
+    const total=view.reduce((s,x)=>s+x.v.min,0), workDays=view.filter(x=>x.v.min>0&&!x.v.paid).length;
+    const miss=view.filter(x=>x.v.missing).length, paidMiss=tgt?view.filter(x=>x.v.paidMissing).length:0;
+    const lv=!tgt?"ok":over.length?"ng":(warn.length||miss||paidMiss)?"warn":"ok";
+    res.push({k,name:e.name,type:e.type,tgt,days,view,over,mx,prevUsed,prevNone,total,workDays,miss,paidMiss,lv});
+  }
+  res.sort((a,b)=>({ng:0,warn:1,ok:2}[a.lv]-{ng:0,warn:1,ok:2}[b.lv])||a.name.localeCompare(b.name,"ja"));
+  const ym2=m=>m.replace("-","年").replace(/年0?/,"年")+"月";
+  const nOver=res.filter(e=>e.over.length).length;
+  let h=`<div class="months"><span style="font-weight:700;color:var(--ink)">確認月</span>
+    <select id="idealMonthSel">${months.map(m=>`<option value="${m}" ${m===ym?"selected":""}>${ym2(m)}</option>`).join("")}</select>
+    <span>${nOver?`<b style="color:var(--ng)">${nOver}人が${c.limitH}時間を超えています</b>`:`<b style="color:var(--ok)">全員${c.limitH}時間以内です</b>`}</span></div>
+    <div class="files" style="margin:2px 0 8px">スタッフ名をタップすると日ごとの表が開きます</div><div class="overview">`;
+  if(idealOpen&&!res.some(e=>e.k===idealOpen)) idealOpen=null;
+  res.forEach(e=>{
+    const chips=[];
+    if(!e.tgt) chips.push(`<span class="chip" style="background:#eee;color:#777">${c.limitH}h対象外</span>`);
+    else if(e.over.length) chips.push(`<span class="chip c-ng">${c.limitH}h超え ${e.over.length}通り</span>`);
+    else if(e.mx&&e.mx.win>=WARN) chips.push(`<span class="chip c-warn">${c.limitH}h間近</span>`);
+    else chips.push(`<span class="chip c-ok">${c.limitH}h以内</span>`);
+    if(e.miss) chips.push(`<span class="chip c-miss">退勤なし ${e.miss}日</span>`);
+    if(e.paidMiss) chips.push(`<span class="chip c-warn">有給時間 未入力 ${e.paidMiss}日</span>`);
+    h+=`<div class="ov ${e.lv} ${idealOpen===e.k?"open":""}" data-iopen="${esc(e.k)}">
+      <div class="nm" style="padding-right:0">${esc(e.name)}</div>
+      <div class="meta">合計 ${fmtHM(e.total)}（${e.workDays}日）${e.tgt&&e.mx?`　最大7日間 ${fmtHM(e.mx.win)}`:""}</div>
+      <div class="chips">${chips.join("")}</div>
+      ${e.over.length?`<div style="font-size:12px;color:var(--ng);margin-top:6px;line-height:1.6">${e.over.map(x=>`${md(x.from)}〜${md(x.date)}　${fmtHM(x.win)}（${fmtHM(x.win-LIM)}超過）`).join("<br>")}</div>`:""}
+    </div>`;
+  });
+  h+=`</div>`;
+  const e=res.find(x=>x.k===idealOpen);
+  if(e){
+    h+=`<section class="emp" id="idealDetail"><button class="btn mini no-print" id="idealClose" style="float:right">閉じる</button>
+      <h2>${esc(e.name)}　理想シフト ${ym2(ym)}</h2>
+      <div class="files">${e.prevUsed?"月初の7日間には、実績チェックに読み込んだ前月末の実績を足しています（表の灰色の行）":e.prevNone?"前月の実績が読み込まれていないため、月初の7日間は前月末の分を含みません（実績チェックに前月のCSVを入れると足されます）":""}</div>
+      <div class="tbl-wrap"><table style="min-width:0"><thead><tr><th>日付</th><th>出勤</th><th>退勤</th><th>時間</th><th>この日までの7日間合計</th></tr></thead><tbody>`;
+    e.days.forEach(x=>{
+      if(!x.inM&&x.src!=="実績") return;
+      const wd=x.date.getDay(), v=x.v;
+      const t=(v.paid&&x.inM)?`<input class="pin yk2" data-name="${esc(e.name)}" data-key="${x.key}" value="${esc(yukyu[ykey(e.name,x.key)]||"")}" placeholder="有給 時間" inputmode="decimal" style="width:80px">`
+        :v.paid?"有給 "+fmtHM(v.min):v.missing?'<span class="st c-miss">退勤なし</span>':(v.off||!v.min)?"":fmtHM(v.min);
+      const lv=!e.tgt?"off":x.win>LIM?"ng":x.win>=WARN?"warn":"ok";
+      const pct=Math.min(100,x.win/(LIM*1.15)*100);
+      h+=`<tr class="${!x.inM?"off":""} ${wd===0?"sun":wd===6?"sat":""}"><td>${md(x.date)}${!x.inM?" 実績":""}</td><td>${esc(v.inT||"")}</td><td>${esc(v.outT||"")}</td><td>${t}</td>
+        <td>${x.inM?`<div class="bar"><i class="${lv}" style="width:${pct}%"></i><b class="lim" style="left:${100/1.15}%"></b><span>${fmtHM(x.win)}${x.win>LIM&&e.tgt?"　"+fmtHM(x.win-LIM)+"超過":""}</span></div>${x.win>LIM&&e.tgt?`<span class="rng">${md(x.from)}〜${md(x.date)}</span>`:""}`:""}</td></tr>`;
+    });
+    h+=`</tbody></table></div></section>`;
+  }
+  $("idealOut").innerHTML=h;
+  $("idealMonthSel").onchange=ev=>{ idealMonth=ev.target.value; idealOpen=null; renderIdeal(); };
+  $("idealOut").querySelectorAll("[data-iopen]").forEach(cd=>cd.onclick=()=>{
+    idealOpen=idealOpen===cd.dataset.iopen?null:cd.dataset.iopen; renderIdeal();
+    const d=$("idealDetail"); if(d) d.scrollIntoView({behavior:"smooth",block:"start"}); });
+  const cl=$("idealClose"); if(cl) cl.onclick=()=>{ idealOpen=null; renderIdeal(); };
+  $("idealOut").querySelectorAll("input.yk2").forEach(inp=>{
+    inp.addEventListener("change",()=>{ const k=ykey(inp.dataset.name,inp.dataset.key), v=inp.value.trim();
+      if(v) yukyu[k]=v; else delete yukyu[k]; try{ SuiteLS.setItem(YKEY,JSON.stringify(yukyu)); }catch(_){}
+      const y=window.scrollY; renderIdeal(); window.scrollTo(0,y); });
+    inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter") inp.blur(); });
+  });
+}
+async function handleIdealFiles(files){
+  for(const f of files){
+    try{ const text=await readFile(f); extractRecords(parseCSV(text));
+      idealFiles=idealFiles.filter(x=>x.name!==f.name&&x.text!==text); idealFiles.push({name:f.name,text}); }
+    catch(err){ alert(f.name+" を読み込めませんでした："+err.message); }
+  }
+  saveIdeal(); renderIdeal();
+}
+(function initIdeal(){
+  const d=$("idealDrop"), fi2=$("idealFile");
+  d.onclick=()=>fi2.click();
+  fi2.onchange=()=>{ handleIdealFiles([...fi2.files]); fi2.value=""; };
+  ["dragenter","dragover"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add("over");}));
+  ["dragleave","drop"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove("over");}));
+  d.addEventListener("drop",e=>handleIdealFiles([...e.dataTransfer.files]));
+  ["limitH","warnH","t1","b1","t2","b2"].forEach(id=>$(id).addEventListener("input",renderIdeal));
+  let page="actual"; try{ page=SuiteLS.getItem("kinmu-page")||"actual"; }catch(_){}
+  const show=pg=>{
+    document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.dataset.page===pg));
+    $("pageActual").hidden=pg!=="actual"; $("pageIdeal").hidden=pg!=="ideal";
+    try{ SuiteLS.setItem("kinmu-page",pg); }catch(_){}
+    if(pg==="ideal") renderIdeal(); else render();
+  };
+  document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>show(t.dataset.page));
+  window.addEventListener("load",()=>show(page));
+})();
+
+const drop=$("drop"), fi=$("file");
+drop.onclick=()=>fi.click();
+fi.onchange=()=>{ handleFiles([...fi.files]); fi.value=""; };
+["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",e=>handleFiles([...e.dataTransfer.files]));
+document.addEventListener("dragover",e=>e.preventDefault());
+document.addEventListener("drop",e=>e.preventDefault());
+["limitH","warnH","t1","b1","t2","b2"].forEach(id=>$(id).addEventListener("input",render));
+$("printBtn").onclick=()=>window.print();
+$("clearBtn").onclick=()=>{
+  if(csvFiles.length&&!confirm("読み込んだCSVを消しますか？（有給時間・手修正・対象者の設定は残ります）")) return;
+  csvFiles=[]; try{ SuiteLS.removeItem(CKEY); }catch(_){} rebuild(); render(); };
+try{ csvFiles=JSON.parse(SuiteLS.getItem(CKEY)||"[]")||[]; }catch(_){ csvFiles=[]; }
+rebuild();
+render();
+
+
+/* ===== 統合版：投げ込まれたファイルの受け取り ===== */
+window.SuiteAccept=async function(item){
+  if(item.kind==='kinmu-csv'){ await handleFiles([item.file]); return '勤怠CSVを読み込みました'; }
+  if(item.kind==='kinmu-backup'){
+    try{ const d=JSON.parse(item.text);
+      if(d.yukyu){ Object.assign(yukyu,d.yukyu); try{ SuiteLS.setItem(YKEY,JSON.stringify(yukyu)); }catch(_){} }
+      if(d.manual){ Object.assign(manual,d.manual); saveManual(); }
+      if(d.target){ Object.assign(target,d.target); saveTarget(); }
+      if(d.checked){ Object.assign(checked,d.checked); saveChecked(); }
+      render(); return '控え（有給・手修正・対象者）を取り込みました'; }catch(_){ return '控えファイルを読み込めませんでした'; }
+  }
+  return '対応していないファイルです';
+};
+window.SuiteReady=true;
+</script>
+</body>
+</html>
