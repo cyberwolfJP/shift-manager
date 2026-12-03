@@ -3228,6 +3228,113 @@ function weightsFromPast(){const sum=Array(7).fill(0),cnt=Array(7).fill(0),from=
   for(const [dt,d] of Object.entries(S.days))if(dt>=from&&dt<today&&Number(d?.budget)>0){sum[wd(dt)]+=Number(d.budget);cnt[wd(dt)]++}
   const avg=sum.map((v,i)=>cnt[i]?v/cnt[i]:0),base=avg[1]||avg[2]||avg[3]||avg[4]||Math.max(...avg);if(!base)return null;
   const W={};for(let i=0;i<7;i++)W[i]=avg[i]?Math.round(avg[i]/base*100)/100:1;return W}
+/* ---------- 売上予算をスクショから読み取る（iPadの中で読み取り。画像も文字も外に送らない） ----------
+ 日報や予算表のスクショ（表の形・カレンダーの形）から「日付と金額」を読み取り、確認してから日別の売上予算に入れる。
+ 読み取りエンジンは LINE の読み取りと同じ yosoku/ocr（Tesseract）を使う */
+function boState(){if(!S.bo)S.bo={items:[],rows:[],col:0,unit:1,unitAuto:true,cols:[],head:[],ym:''};return S.bo}
+// 読み間違えやすい文字を数字に直す（数字にはさまれた O・o・l・I・| など）
+function boFixDigits(l){return z2h(l).replace(/[，､]/g,',').replace(/[|\[\]{}｜]/g,' ').replace(/[\dOoIl,]+/g,t=>/\d/.test(t)?t.replace(/[Oo]/g,'0').replace(/[Il]/g,'1'):t).replace(/(\d)\s*[,.]\s*(\d{3})(?!\d)/g,'$1,$2').replace(/(\d)\s*[,.]\s*(\d{3})(?!\d)/g,'$1,$2').replace(/[¥￥円]/g,' ')}
+// 1行から金額らしい数字を取り出す（3けた以上・カンマ区切り。％・人・客・件のついたものは外す）。罫線を「1」と読んだ「1262,000」は「262,000」に直す
+function boNums(s){const out=[];s.replace(/(-?\d{1,}(?:,\d{3})+|-?\d{3,})(?!\s*[%％人客件名組回])(?![\d,])/g,(m,t)=>{t=t.replace(/^(-?)(\d{4,})(?=,)/,(x,sg,g)=>sg+g.slice(-3));const v=Number(t.replace(/,/g,''));if(isFinite(v))out.push(v);return m});return out}
+const BO_HEAD=/予算|前年|実績|売上|見込|目標|計画|客数|客単価|差|比/;
+function boParse(text,ym){
+  const Y=+ym.slice(0,4),M=+ym.slice(5,7),last=new Date(Y,M,0).getDate();
+  const lines=String(text||'').split(/\r?\n/).map(boFixDigits).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const cal=[],rows=[];let head=[],pendDays=null;
+  for(const l0 of lines){let l=l0,day=null;
+    // 見出しの行（予算・前年・売上…）：何列目が予算かの手がかり
+    if(BO_HEAD.test(l)&&!/\d{1,3},\d{3}/.test(l)){const hs=l.split(/\s+/).filter(t=>BO_HEAD.test(t));if(hs.length){head=hs;continue}}
+    // カレンダーの形：日にちだけの行（1 2 3 … と続く）→ 次の行の金額と組にする
+    const ints=l.split(' ');
+    if(ints.length>=3&&ints.every(t=>/^\d{1,2}$/.test(t))){const ns=ints.map(Number);if(ns.every((v,i)=>v>=1&&v<=last&&(i===0||v===ns[i-1]+1))){pendDays=ns;continue}}
+    if(pendDays){const am=boNums(l);if(am.length===pendDays.length){pendDays.forEach((d,i)=>cal.push({day:d,nums:[am[i]],sure:true}));pendDays=null;continue}pendDays=null}
+    // 表の形：行の頭の日付（12/1・1日・1(月)）。読めたものだけ「確か」とする
+    let m=l.match(/^(?:(\d{4})\s*[\/.年]\s*)?(\d{1,2})\s*[\/月]\s*(\d{1,2})(?!\d)\s*日?/);
+    if(m){if(+m[2]===M&&+m[3]>=1&&+m[3]<=last)day=+m[3];l=l.slice(m[0].length)}
+    else if((m=l.match(/^(\d{1,2})\s*(?:日|[(（]\s*[月火水木金土日祝]|[月火水木金土日祝](?:曜日?)?(?=\s|$|[)）]))/))){if(+m[1]>=1&&+m[1]<=last)day=+m[1];l=l.slice(m[0].length)}
+    else{// 日付が読めなかった行：先頭のカンマなしの短い数字・記号は日付のかけらとして外す
+      const t=l.split(' ');if(t.length>1&&!/,/.test(t[0])&&!/^\d{5,}$/.test(t[0])&&t[0].length<=7)l=t.slice(1).join(' ')}
+    l=l.replace(/^[\s(（]*[月火水木金土日祝](?:曜日?)?[)）]?\s/,' ');
+    const nums=boNums(l);if(!nums.length)continue;
+    rows.push({day,nums,sure:day!=null})}
+  // 読めなかった日付は、上下の行から埋める（表は1日ずつ並んでいる前提）
+  let seq=rows;
+  if(rows.length){const f=rows.findIndex(r=>r.sure);
+    if(f<0){rows.forEach((r,i)=>r.day=i+1)}
+    else{for(let i=f-1;i>=0;i--)rows[i].day=rows[i+1].day-1;
+      for(let i=f+1;i<rows.length;i++){const p=rows[i-1].day;if(!(rows[i].sure&&rows[i].day>p))rows[i].day=p+1}}
+    seq=rows.filter(r=>r.day>=1&&r.day<=last)}
+  return {rows:cal.concat(seq),head,guessed:rows.filter(r=>!r.sure).length}}
+// 何枚かのスクショの結果をまとめる（同じ日はあとの画像を使う）
+function boBuild(){const B=boState(),ym=B.ym,by={};let head=[];
+  let guessed=0;for(const q of B.items){if(q.status!=='done')continue;const r=boParse(q.text,ym);if(r.head.length)head=r.head;guessed+=r.guessed;for(const x of r.rows)by[x.day]=x}B.guessed=guessed;
+  const days=Object.keys(by).map(Number).sort((a,b)=>a-b);const nc=Math.max(0,...days.map(d=>by[d].nums.length));
+  B.head=head;B.cols=Array.from({length:nc},(_,i)=>i);
+  // 予算の列：見出しに「予算」があればその位置、なければ1列目
+  const hi=head.findIndex(h=>/予算|目標|計画/.test(h)&&!/差|比/.test(h));if(B.colAuto!==false)B.col=hi>=0&&hi<nc?hi:0;
+  const prev=Object.fromEntries((B.rows||[]).map(r=>[r.day,r]));
+  B.rows=days.map(d=>({day:d,dt:ym+'-'+pad(d),nums:by[d].nums,amt:prev[d]&&prev[d].edited?prev[d].amt:(by[d].nums[B.col]??null),edited:!!(prev[d]&&prev[d].edited),on:prev[d]?prev[d].on:true}));
+  // 単位：金額が小さければ「千円」とみなす
+  if(B.unitAuto){const vs=B.rows.map(r=>r.amt).filter(v=>v>0).sort((a,b)=>a-b);const med=vs.length?vs[vs.length>>1]:0;B.unit=med&&med<20000?1000:1}}
+// 読み間違いの疑い：同じ曜日の金額から大きく外れる・ほかは千円単位なのに半端
+function boSuspect(B){const vs=B.rows.filter(r=>r.amt>0),round=vs.filter(r=>r.amt%1000===0).length>=vs.length*0.7;
+  const byW={};vs.forEach(r=>{const w=wd(r.dt);(byW[w]=byW[w]||[]).push(r.amt)});
+  const med=a=>{const s=a.slice().sort((x,y)=>x-y);return s[s.length>>1]};
+  B.rows.forEach(r=>{r.sus='';if(!(r.amt>0))return;if(round&&r.amt%1000!==0){r.sus='半端な数字';return}
+    const a=byW[wd(r.dt)]||[];if(a.length>=3){const m=med(a);if(m&&Math.abs(r.amt-m)/m>0.25)r.sus='同じ曜日とくらべて'+(r.amt<m?'少ない':'多い')}})}
+function boRecol(){const B=boState();B.rows.forEach(r=>{if(!r.edited)r.amt=r.nums[B.col]??null})}
+// 表のスクショ用の下ごしらえ：大きくして白黒にし、表の罫線（長い縦線・横線）を消す
+function boPrep(file){return new Promise((ok,ng)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{URL.revokeObjectURL(u);
+  let w=img.naturalWidth,h=img.naturalHeight;const sc=Math.min(3,Math.max(1,2000/w));w=Math.round(w*sc);h=Math.round(h*sc);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(img,0,0,w,h);
+  const d=x.getImageData(0,0,w,h),p=d.data,n=w*h,g=new Uint8Array(n),hist=new Uint32Array(256);let s=0;
+  for(let i=0,j=0;j<n;i+=4,j++){const v=(.299*p[i]+.587*p[i+1]+.114*p[i+2])|0;g[j]=v;s+=v}
+  if(s/n<110)for(let j=0;j<n;j++)g[j]=255-g[j];
+  for(let j=0;j<n;j++)hist[g[j]]++;
+  // 大津の方法でしきい値を決める
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,best=0,th=128;
+  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;th=i}}
+  const bw=new Uint8Array(n);for(let j=0;j<n;j++)bw[j]=g[j]<=th?1:0;
+  // 罫線を消す：横に長く続く黒・縦に長く続く黒
+  const L=Math.max(100,Math.floor(w*0.05)),LV=Math.max(90,Math.floor(h*0.03)),kill=new Uint8Array(n);
+  for(let y=0;y<h;y++){let run=0;for(let xx=0;xx<=w;xx++){const on=xx<w&&bw[y*w+xx];if(on)run++;else{if(run>=L)for(let k=xx-run;k<xx;k++)kill[y*w+k]=1;run=0}}}
+  for(let xx=0;xx<w;xx++){let run=0;for(let y=0;y<=h;y++){const on=y<h&&bw[y*w+xx];if(on)run++;else{if(run>=LV)for(let k=y-run;k<y;k++)kill[k*w+xx]=1;run=0}}}
+  for(let xx=0;xx<w;xx++){let c=0;for(let y=0;y<h;y++)c+=bw[y*w+xx];if(c>h*0.3)for(let y=0;y<h;y++)kill[y*w+xx]=1}
+  for(let y=0;y<h;y++){let c=0;for(let xx=0;xx<w;xx++)c+=bw[y*w+xx];if(c>w*0.3)for(let xx=0;xx<w;xx++)kill[y*w+xx]=1}
+  for(let j=0,i=0;j<n;j++,i+=4){const v=bw[j]&&!kill[j]?0:255;p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}
+  x.putImageData(d,0,0);ok(c)};img.onerror=ng;img.src=u})}
+async function boRun(){const B=boState();if(B.busy)return;B.busy=true;
+  try{while(true){const q=B.items.find(x=>x.status==='wait');if(!q)break;q.status='ocr';q.prog=0;q.msg='読み取りエンジンを準備中…（初回は少し時間がかかります）';render();
+      try{const w=await ocrGetWorker();await w.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:'6'});q.msg='文字を読み取り中…';render();
+        window._rcProg=p=>{q.prog=p;const el=document.getElementById('bop'+q.id);if(el)el.style.width=p+'%'};
+        const c=await boPrep(q.file),r=await w.recognize(c);window._rcProg=null;if(!B.items.includes(q))continue;
+        q.text=(r.data.text||'').replace(/[ \t]+\n/g,'\n').trim();q.status='done';q.msg=''}
+      catch(e){console.error(e);q.status='error';q.msg=e.message==='noengine'?'読み取りエンジンが見つかりません（ネットにつながった状態で一度開いてください）':'読み取りに失敗しました'}
+      boBuild();render()}}
+  finally{B.busy=false;if(ocrWorker){try{await ocrWorker.terminate()}catch(_){}ocrWorker=null}}}
+function boPanel(ym){const B=boState();if(B.ym&&B.ym!==ym&&!B.busy){B.items=[];B.rows=[]}B.ym=ym;
+  boSuspect(B);const U=B.unit,items=B.items.map(q=>`<div class="bar" style="gap:8px;font-size:13px"><span>${esc(q.name)}</span>${q.status==='ocr'||q.status==='wait'?`<span class="hint">${esc(q.msg||'順番待ち')}</span><span style="flex:1;min-width:80px;height:6px;background:var(--sunk);border-radius:3px;overflow:hidden"><span id="bop${q.id}" style="display:block;height:100%;width:${q.prog||0}%;background:var(--accent)"></span></span>`:q.status==='error'?`<span class="pill bad">${esc(q.msg)}</span>`:'<span class="pill good">読み取り済み</span>'}</div>`).join('');
+  const ok=B.rows.filter(r=>r.on&&r.amt>0);
+  const colOpt=B.cols.map(i=>{const ex=B.rows.slice(0,3).map(r=>r.nums[i]).filter(v=>v!=null).map(v=>v.toLocaleString('ja-JP')).join('・');return `<option value="${i}"${B.col===i?' selected':''}>${i+1}列目${B.head[i]?'（'+esc(B.head[i])+'）':''}${ex?' 例 '+ex:''}</option>`}).join('');
+  const rows=B.rows.map((r,i)=>{const cur=budOf(r.dt),nv=r.amt>0?Math.round(r.amt*U):0,w=wd(r.dt);return `<tr><td><input type="checkbox" data-bochk="${i}"${r.on?' checked':''} aria-label="${md(r.dt)}を入れる"></td><td>${md(r.dt)}</td>
+    <td class="num"><input type="number" step="1" min="0" inputmode="numeric" data-boamt="${i}" value="${r.amt??''}" style="width:120px" aria-label="${md(r.dt)}の読み取った金額"></td>
+    <td class="num">${nv?yen(nv):'—'}</td><td class="num muted">${cur?yen(cur):'—'}</td><td>${r.sus?`<span class="pill bad" title="写真と見くらべてください">要確認：${esc(r.sus)}</span> `:''}${cur&&nv&&cur!==nv?'<span class="pill warn">上書き</span>':!cur&&nv?'<span class="pill good">新規</span>':cur===nv&&nv?'<span class="pill">同じ</span>':''}</td></tr>`}).join('');
+  const done=B.items.filter(q=>q.status==='done');
+  return `<details class="rvbox" id="boDet"${S.boOpen!==false?' open':''}><summary><b>スクショから読み取る</b> <span class="muted" style="font-size:12px">日報や予算表のスクショから、日付と金額を読み取って入れる</span></summary>
+    <div style="display:grid;gap:10px;margin-top:8px">
+    <div class="bar" style="flex-wrap:wrap;gap:8px"><label class="btn pri" style="display:inline-flex;align-items:center">スクショを選ぶ（何枚でも）<input type="file" id="boFile" accept="image/*" multiple hidden></label>
+      ${B.items.length?'<button class="btn sm ghost" data-bo="reset">やめる</button>':''}<span class="hint">${+ym.slice(5)}月の予算として読み取ります。日付と金額が写っていれば、表の形でもカレンダーの形でも大丈夫です。画像はこの端末の中だけで読み取り、どこにも送りません。</span></div>
+    ${items}
+    ${B.rows.length?`<div class="bar" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+        ${B.cols.length>1?`<label class="field" style="margin:0"><span>予算の列</span><select data-bo="col">${colOpt}</select></label>`:''}
+        <label class="field" style="margin:0"><span>金額の単位</span><select data-bo="unit"><option value="1"${U===1?' selected':''}>円</option><option value="1000"${U===1000?' selected':''}>千円（×1,000）</option></select></label>
+        <span class="hint">${B.rows.length}日分を読み取りました。数字は直せます。違う日はチェックを外してください。${B.rows.some(r=>r.sus)?'「要確認」の日は、読み間違いの可能性があります。スクショと見くらべてください。':''}</span>${B.guessed?`<span class="pill warn" style="white-space:normal">日付が読めなかった${B.guessed}行は、上下の行から日付を当てはめました。日付と金額がずれていないか確認してください</span>`:''}</div>
+      <div class="scroll"><table class="t"><thead><tr><th></th><th>日付</th><th class="r">読み取った金額</th><th class="r">入れる予算</th><th class="r">今の予算</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="bar" style="gap:8px;flex-wrap:wrap"><button class="btn pri" data-bo="apply"${ok.length?'':' disabled'}>チェックした${ok.length}日を売上予算に入れる</button><span class="hint">入れたあとも、下のカレンダーで1日ずつ直せます。</span></div>`
+      :done.length&&!B.busy?`<div class="banner" style="background:var(--warn-bg);color:var(--warn)">日付と金額の組を見つけられませんでした。日付の列と金額の列が両方写るように撮り直すか、下の「読み取った文字」を直して「この文字で読み直す」を押してください。</div>`:''}
+    ${done.length?`<details><summary style="cursor:pointer;font-size:12px;color:var(--muted)">読み取った文字を見る・直す</summary>${done.map(q=>`<div style="margin-top:6px"><div class="hint">${esc(q.name)}</div><textarea data-botext="${q.id}" rows="8" style="width:100%;font-size:13px">${esc(q.text||'')}</textarea></div>`).join('')}<button class="btn sm" data-bo="reparse" style="margin-top:6px">この文字で読み直す</button></details>`:''}
+    </div></details>`}
+
 function vBudget(){const st=set(),ym=S.bym||ymOf(S.week),ds=monthDays(ym),y=+ym.slice(0,4),m=+ym.slice(5,7),MR=Number(st.monthRate??24);S.bym=ym;
   const nav=`<div class="weeknav"><button class="btn sm" data-act="bym" data-n="-1" aria-label="前の月">‹</button><span class="lbl">${y}年${m}月</span><button class="btn sm" data-act="bym" data-n="1" aria-label="次の月">›</button><button class="btn sm ghost" data-act="bymNow">今月</button></div>`;
   if(moneyLocked())return `<section class="panel"><div class="bar"><h2>売上予算（日ごと）</h2>${nav}</div><div class="empty">売上予算は隠れています。上の「閲覧用パスワードで表示」で解除すると入力できます。</div></section>`;
@@ -3245,6 +3352,7 @@ function vBudget(){const st=set(),ym=S.bym||ymOf(S.week),ds=monthDays(ym),y=+ym.
   const G=goalOf(ym),gd=tot-G;
   return `<section class="panel"><div class="bar"><h2>売上予算（日ごと）</h2>${nav}</div>
     <p class="hint" style="margin:0">カレンダーの各日に、その日の売上予算を入れてください（シフト作成の「売上予算」と同じ値です）。下の「下方修正」に金額を入れた日は、下方修正予算でシフトを計算できます。</p>
+    ${boPanel(ym)}
     <div class="autobar" style="flex-wrap:wrap"><b>シフトで使う予算</b>
       <label class="radio"><input type="radio" name="budMode" data-budmode="orig"${useRev()?'':' checked'}> もともとの予算</label>
       <label class="radio"><input type="radio" name="budMode" data-budmode="rev"${useRev()?' checked':''}> 下方修正予算（入れた日だけ）</label>
@@ -4440,6 +4548,26 @@ app.addEventListener('change',e=>{if(e.target.id!=='importFile')return;const f=e
     if(d.format==='shift-app-backup-enc'){try{d=await decBackup(d)}catch(m){if(m)toast(m);return}}
     if(d.format!=='shift-app-backup')return toast('このアプリのバックアップファイルではありません');
     S.importInfo={data:d,msg:`「${d.store?.name||''}」のバックアップ（スタッフ${(d.staff||[]).length}人・${Object.keys(d.days||{}).length}日分）を、今の店舗「${S.stores[S.store]?.name||''}」に取り込みます。`};render()})});
+
+/* 売上予算のスクショ読み取り：操作 */
+app.addEventListener('change',e=>{const el=e.target;
+  if(el.id==='boFile'){const fs=[...el.files].filter(f=>/^image\//.test(f.type)||/\.(png|jpe?g|heic|webp)$/i.test(f.name));el.value='';if(!fs.length)return;if(moneyGate())return;
+    const B=boState();fs.forEach(f=>B.items.push({id:rcId(),name:f.name,file:f,status:'wait',prog:0,msg:''}));render();boRun();return}
+  if(el.dataset.bochk!==undefined){const r=boState().rows[+el.dataset.bochk];if(r)r.on=el.checked;return render()}
+  if(el.dataset.boamt!==undefined){const r=boState().rows[+el.dataset.boamt];if(r){r.amt=el.value===''?null:Math.max(0,Number(el.value)||0);r.edited=true}return render()}
+  if(el.dataset.bo==='col'){const B=boState();B.col=+el.value;B.colAuto=false;boRecol();return render()}
+  if(el.dataset.bo==='unit'){const B=boState();B.unit=+el.value;B.unitAuto=false;return render()}
+  if(el.dataset.botext){const q=boState().items.find(x=>x.id===el.dataset.botext);if(q)q.text=el.value;return}
+});
+app.addEventListener('click',e=>{const b=e.target.closest('[data-bo]');if(!b||b.tagName==='SELECT')return;const B=boState(),a=b.dataset.bo;
+  if(a==='reset'){if(B.busy)return toast('読み取りが終わってから押してください');S.bo=null;return render()}
+  if(a==='reparse'){B.rows.forEach(r=>r.edited=false);B.colAuto=true;B.unitAuto=true;boBuild();toast(B.rows.length?`${B.rows.length}日分を読み取りました`:'日付と金額の組が見つかりませんでした');return render()}
+  if(a==='apply'){if(moneyGate())return;const list=B.rows.filter(r=>r.on&&r.amt>0);if(!list.length)return;
+    const over=list.filter(r=>budOf(r.dt)>0&&budOf(r.dt)!==Math.round(r.amt*B.unit)).length;
+    if(over&&!confirm(`${list.length}日分の売上予算を入れます。そのうち${over}日は、今入っている予算を上書きします。よろしいですか？`))return;
+    list.forEach(r=>setBudget(r.dt,Math.round(r.amt*B.unit)));S.bo=null;toast(`${list.length}日分の売上予算を入れました`);return render()}
+});
+app.addEventListener('toggle',e=>{if(e.target.id==='boDet')S.boOpen=e.target.open},true);
 app.addEventListener('input',e=>{if(e.target.id!=='reportNote')return;S.reportNote=e.target.value;try{localStorage.setItem('shiftapp:report:'+S.store+':'+S.week,S.reportNote)}catch(_){}});
 app.addEventListener('toggle',e=>{if(e.target.dataset&&e.target.dataset.rcdet){const x=(S.rcP||[]).find(y=>y.id===e.target.dataset.rcdet);if(x)x.open=e.target.open}if(e.target.id==='fairDet')S.fairOpen=e.target.open;if(e.target.id==='rcPasteDet')S.rcPasteOpen=e.target.open;if(e.target.id==='rvDet')S.rvOpen=e.target.open;if(e.target.id==='rsDet')S.rsOpen=e.target.open;if(e.target.id==='recDet')S.recOpen=e.target.open;if(e.target.id==='h28Det')S.h28Open=e.target.open;if(e.target.id==='budToolDet')S.budToolOpen=e.target.open;if(e.target.id==='paidNoDet')S.paidNoOpen=e.target.open;if(e.target.id==='sidDet')S.sidOpen=e.target.open;if(e.target.id==='subDet')S.subOpen=e.target.open;if(e.target.id==='createDet')S.createOpen=e.target.open;if(e.target.id==='reqDet')S.reqOpen=e.target.open;if(e.target.id==='bulkDet')S.bulkOpen=e.target.open;if(e.target.id==='shortDet')S.shortOpen=e.target.open;if(e.target.id==='idealDet')S.idealOpen=e.target.open;if(e.target.id==='shortListDet')S.shortListOpen=e.target.open},true);
 document.getElementById('who').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
@@ -4471,7 +4599,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v116';
+  const APP_SW='v117';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
