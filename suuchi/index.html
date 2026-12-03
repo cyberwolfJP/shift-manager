@@ -58,6 +58,9 @@ main{max-width:1180px;margin:0 auto;padding:18px 18px 80px}
 .muted{color:var(--ink3);font-size:13px}
 .banner{background:#fff6e0;border:1px solid #f1d9a0;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13.5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .banner.info{background:#eef5fd;border-color:#cfe1f7}
+.tabs button .tdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e0832f;margin-left:5px;vertical-align:2px}
+.missbox{background:#fff6e0;border:1px solid #f1d9a0;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13.5px}
+.missbox ul{margin:6px 0 8px;padding-left:20px}.missbox li{margin:3px 0}
 
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
@@ -533,6 +536,20 @@ function dayWeight(ds, prof){
 }
 
 /* ========== 見込み ========== */
+// 翌月見込みに使う月で、まだ反映していない実績を探す
+function fmtDays(a){const out=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;out.push(i===j?a[i]+'日':a[i]+'〜'+a[j]+'日');i=j+1}return out.length>4?out.slice(0,4).join('・')+' ほか':out.join('・')}
+function missingDays(ym,r){if(!r.daily)return[];const have=new Set(daysOf(ym).filter(d=>isNum(S.days[d].sales)).map(d=>+d.slice(8)));
+  const end=ym<TODAY_YM?dim(ym):Math.min(dim(ym),+TODAY.slice(8)-1);const m=[];for(let d=1;d<=end;d++)if(!have.has(d))m.push(d);return m}
+function fcMissing(T){const out=[];const add=(ym,what)=>{let o=out.find(x=>x.ym===ym);if(!o){o={ym,items:[]};out.push(o)}o.items.push(what)};
+  for(let i=1;i<=3;i++){const ym=addMonth(T,-i);if(ym>TODAY_YM)continue;const r=getM(ym);
+    if(ym===TODAY_YM){const md=missingDays(ym,r),yd=+TODAY.slice(8)-1;
+      if(!isNum(r.sales)){if(yd>=3)add(ym,'今月の日報（まだ入っていません）')}else if(r.daily&&md.length>=2)add(ym,`今月の日報（${fmtDays(md)}が未反映）`);continue}
+    if(!isNum(r.sales))add(ym,'売上・客数');else{const md=missingDays(ym,r);if(md.length)add(ym,`売上・客数の${fmtDays(md)}`)}
+    if(!isNum(r.labor))add(ym,'アルバイト給与');
+    if(!isNum(r.cost))add(ym,'仕入れ')}
+  for(const k of[12,13,14,15]){const ym=addMonth(T,-k);if(ym>TODAY_YM)continue;const r=getM(ym);
+    if(!isNum(r.sales))add(ym,'売上・客数（前年）');else{const md=missingDays(ym,r);if(md.length)add(ym,`売上・客数の${fmtDays(md)}（前年）`)}}
+  return out.sort((a,b)=>b.ym.localeCompare(a.ym))}
 function completeBefore(T, k){ // T より前の完了月、新しい順に k 件
   const out=[]; let ym=addMonth(T,-1);
   for(let i=0;i<24 && out.length<k;i++,ym=addMonth(ym,-1)){ const r=getM(ym); if(r.complete) out.push(r); }
@@ -733,7 +750,9 @@ function render(){
   const f = {dash:renderDash, plan:renderPlan, list:renderList, fc:renderFc, diag:renderDiag, prod:renderProd, slot:renderSlot, imp:renderImp, set:renderSet}[view];
   f();
 }
-function renderBanner(){
+function updateFcDot(){const b=document.querySelector('#tabs button[data-v="fc"]');if(!b)return;const n=fcMissing(addMonth(TODAY_YM,1)).length;
+  let d=b.querySelector('.tdot');if(n&&!d){d=document.createElement('span');d.className='tdot';d.title='まだ反映していない実績があります';b.appendChild(d)}else if(!n&&d)d.remove()}
+function renderBanner(){updateFcDot();
   const el=document.getElementById('backupBanner');
   const has = Object.keys(S.months).length || Object.keys(S.days).length;
   const old = !S.lastBackup || (Date.now()-S.lastBackup) > 14*86400000;
@@ -1330,6 +1349,9 @@ function renderFc(){
   let h=`<div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">見込みを立てる月</h2>
     <button onclick="fcTarget=addMonth(fcTarget,-1);renderFc()">◀</button><span class="big" style="font-size:20px">${ymLabel(T)}</span><button onclick="fcTarget=addMonth(fcTarget,1);renderFc()">▶</button>
     <span class="muted">${dim(T)}日間・祝日${Array.from({length:dim(T)},(_,i)=>T+'-'+pad(i+1)).filter(d=>HOL.has(d)).length}日・土日${Array.from({length:dim(T)},(_,i)=>dateObj(T+'-'+pad(i+1)).getDay()).filter(w=>w===0||w===6).length}日</span></div></div>`;
+  const miss=fcMissing(T);
+  if(miss.length) h+=`<div class="missbox"><span style="font-size:15px">まだ反映していない実績があります</span><span class="muted">（このままだと見込みがずれます）</span><ul>${miss.map(m=>`<li>${ymLabel(m.ym)}：${esc(m.items.join('・'))}</li>`).join('')}</ul>
+    <div class="muted small" style="margin-bottom:8px">直近3ヶ月は売上の伸び・人件費率・仕入率の計算に、前年の月は前年比と季節の動きの計算に使います。抜けている日が休業日なら問題ありません。</div><button onclick="goView('imp')">データ取込へ</button></div>`;
   if(!Object.keys(fc.methods).length){
     h+=`<div class="card"><p>見込みを出すためのデータが足りません。前年同月の売上、または直近の日別売上（2週間以上）を取り込んでください。</p><button onclick="goView('imp')">データ取込へ</button></div>`;
     el.innerHTML=h; return;
