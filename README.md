@@ -4,7 +4,7 @@
 URL：https://cyberwolfjp.github.io/shift-manager/
 
 同じサイトに入っている別アプリ
-- 翌月予測マネージャー：https://cyberwolfjp.github.io/shift-manager/yosoku/
+- 店舗トータルサポート（統合版。シフト・数値・時間帯ノルマ・商品分析・勤怠をトップのパスワード1つで）：https://cyberwolfjp.github.io/shift-manager/suite/
 - 数値マネージャー（売上進捗・経営診断・翌月見込み・時間帯ノルマ）：https://cyberwolfjp.github.io/shift-manager/suuchi/
   - 時間帯ノルマ：月1回の予算貼り付け（日別予算・稼働予算）、中間集計表（A4・レシート貼付用）の印刷、時刻ごとの実績入力、週の評価と改善コメント、写真で送れる報告用画面
 
