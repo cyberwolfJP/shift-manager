@@ -2858,7 +2858,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.04'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.05'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -3974,21 +3974,17 @@ function v28(){
 
 /* --- 交通費算出 --- */
 function vFare(){
-  const st=set(), date=S.fareDate||(S.week<=today&&today<=addDays(S.week,6)?today:S.week);
+  const date=S.fareDate||(S.week<=today&&today<=addDays(S.week,6)?today:S.week);
   const list=staffList(true).filter(s=>s.kind!=='社員');
-  const ms=st.monthStart&&st.monthStart<=date?st.monthStart:date.slice(0,8)+'01';
-  let prev=0;const perStaff={};
-  for(let d=ms;d<date;d=addDays(d,1))for(const s of list)if(worked(d,s.id)){prev+=s.fare||0;perStaff[s.id]=(perStaff[s.id]||0)+(s.fare||0)}
-  let todayT=0;
-  const rows=list.map(s=>{const on=worked(date,s.id);if(on){todayT+=s.fare||0;perStaff[s.id]=(perStaff[s.id]||0)+(s.fare||0)}
-    return `<tr><td>${esc(s.name)}</td><td class="num">${yen(s.fare||0)}</td><td style="text-align:center">${on?'●':''}</td><td class="num">${yen(perStaff[s.id]||0)}</td></tr>`}).join('');
+  let todayT=0,nOn=0;
+  const rows=list.map(s=>{const on=worked(date,s.id);if(on){todayT+=s.fare||0;nOn++}
+    return `<tr${on?'':' class="muted"'}><td>${esc(s.name)}</td><td class="num">${yen(s.fare||0)}</td><td style="text-align:center">${on?'●':''}</td><td class="num">${on?`<b>${yen(s.fare||0)}</b>`:''}</td></tr>`}).join('');
   return `<section class="panel" style="max-width:640px"><div class="bar"><h2>交通費算出</h2>
     <label class="field"><span>日付</span><input type="date" id="fd" data-f="fareDate" value="${date}"></label></div>
-  <p class="hint">その日にシフトが入っているスタッフに自動で●が付きます（往復交通費）。累計は ${md(ms)} からです。</p>
-  <div class="kpis"><div class="kpi"><span class="k">前日までの合計</span><span class="v">${yen(prev)}</span></div>
-    <div class="kpi"><span class="k">${md(date)} の交通費</span><span class="v">${yen(todayT)}</span></div>
-    <div class="kpi hi"><span class="k">${md(date)} までの累計</span><span class="v">${yen(prev+todayT)}</span></div></div>
-  ${list.length?`<table class="t"><thead><tr><th>スタッフ</th><th class="r">往復</th><th>出勤</th><th class="r">期間累計</th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">P/Aのスタッフがいません。</div>'}</section>${farePeriod(list)}`;
+  <p class="hint">その日にシフトが入っているアルバイトに自動で●が付きます（往復の交通費）。何日分かの合計は、下の「期間の交通費」で出せます。</p>
+  <div class="kpis"><div class="kpi hi"><span class="k">${md(date)}（${WD[wd(date)]}）の交通費</span><span class="v">${yen(todayT)}</span></div>
+    <div class="kpi"><span class="k">出勤した人</span><span class="v">${nOn}人</span></div></div>
+  ${list.length?`<table class="t"><thead><tr><th>スタッフ</th><th class="r">往復</th><th>出勤</th><th class="r">この日の交通費</th></tr></thead><tbody>${rows}<tr class="tot"><td><b>合計</b></td><td></td><td style="text-align:center">${nOn}人</td><td class="num"><b>${yen(todayT)}</b></td></tr></tbody></table>`:'<div class="empty">P/Aのスタッフがいません。</div>'}</section>${farePeriod(list)}`;
 }
 // 期間を決めて、アルバイトごとの出勤日数と交通費の合計を出す
 function farePeriodData(list,from,to){const R=list.map(s=>{const days=[];for(let d=from;d<=to;d=addDays(d,1))if(worked(d,s.id))days.push(d);return {s,days,fare:Number(s.fare)||0,sum:days.length*(Number(s.fare)||0)}});return R}
@@ -4599,7 +4595,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v117';
+  const APP_SW='v118';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
