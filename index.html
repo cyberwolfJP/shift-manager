@@ -1939,10 +1939,8 @@ function vShift(){
     </div>
     ${C.helpRows.length?`<p class="hint" style="margin:0">ヘルプ（他店へ）：${C.helpRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')}→${esc(x.sh.helpTo||'行き先未入力')} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。自店の人件費・人時には含めていません（人件費調整として週報に載ります）。</p>`:''}
     ${C.eduRows.length?`<p class="hint" style="margin:0">教育（研修費）：${C.eduRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。研修費として別に計上し、人件費・人数には含めていません。</p>`:''}
-    <div class="notes">
-      <label class="field"><span>備考欄</span><input id="note" type="text" data-f="note" value="${esc(d.note)}" placeholder="例：祝日、POS入れ替え"></label>
-      <label class="field"><span>メモ（指示・作業）</span><textarea id="memo" data-f="memo" rows="1" placeholder="例：○○さん ホール者にレジ講習">${esc(d.memo)}</textarea></label>
-    </div></section>
+    <label class="field"><span>メモ（シフト表と印刷に「📌 連絡」として目立つように出ます）</span><textarea id="memo" data-f="memo" rows="1" placeholder="例：祝日・○○さん ホール者にレジ講習">${esc(d.memo)}</textarea></label>
+    ${d.note?`<p class="hint" style="margin:-6px 0 0">カレンダーの予定メモ：<b>${esc(d.note)}</b>（変えるときはカレンダーか売上予算から）</p>`:''}</section>
   <section class="panel" aria-label="シフト表" id="sec-grid">
     <div class="bar"><h2>シフト表</h2>${dayLocked(date)?'<span class="pill good">🔒 確定済み</span>':'<span class="hint">色付きのマスをタップすると、その時刻に休憩（黒）を移動できます</span>'}
       <span style="margin-left:auto" class="bar"><button class="btn sm ${dayLocked(date)?'':'ghost'}" data-act="lockDay" title="確定すると、まとめて実行・自動の調整・手での編集でこの日が変わりません">${dayLocked(date)?'確定を解除':'🔒 この日を確定'}</button>${dayLocked(date)?'':'<button class="btn sm ghost" data-act="clearDay">この日を空にする</button><button class="btn sm pri" data-act="addRow">＋ 行を追加</button>'}</span></div>
@@ -2930,7 +2928,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.07'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.08'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -4686,7 +4684,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v120';
+  const APP_SW='v121';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
