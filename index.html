@@ -139,6 +139,9 @@ thead th{background:var(--sunk);font-weight:700;font-size:11px;color:var(--muted
 .grid select.pos{width:112px;background:var(--pc,transparent);color:var(--p-text);font-weight:700}
 .grid td.tm{line-height:1.15;padding:2px 6px}.grid td.tm b{font-size:13px}.grid td.tm small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
 .grid th.hrtog{text-align:right;padding:2px 4px}
+.grid tr.chgrow td{background:var(--sunk);height:28px}.grid tr.chgrow td.chgl{font-size:11px;color:var(--muted);text-align:right;padding:0 8px;font-weight:700}.grid tr.chgrow td.chgin{padding:0 6px;white-space:nowrap}.grid tr.chgrow td.chgin .hint{margin-left:8px}
+.splitbtn{font:inherit;font-size:11px;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:7px;padding:2px 6px;margin-right:4px;cursor:pointer}
+.grid td.c.chg0{box-shadow:inset 2px 0 0 var(--fg)}
 .grid td.v{font-family:var(--f-num);text-align:right;padding:0 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .grid td.v.red{background:var(--bad-bg);color:var(--bad);font-weight:600}
 .grid td.v.navy{background:var(--ink);color:var(--surface);font-weight:600}
@@ -846,6 +849,13 @@ const noBrkRow=sh=>{const nb=noBrkAt();return nb!=null&&sh.start!=null&&Number(s
 // 通常営業の終わり＝締めの時刻（未設定ならその日一番遅い退勤、なければ24時）
 const bizEnd=dt=>{const v=set().closeAt;if(v!=null&&v!=='')return Number(v);let m=0;for(const sh of dayDoc(dt).shifts||[]){const c=calcShift(sh);if(c.on&&!c.help)m=Math.max(m,sh.end)}return m||24};
 const bizFrom=dt=>{const st=set(),w=dt?(st.bizFromW||{})[wd(dt)]:null;if(w!=null&&w!=='')return Number(w);const v=st.bizFrom;return v==null||v===''?8:Number(v)};
+/* 1日の途中でポジション（ヘルプ・他店など）を変える：sh.chg=[{t,pos,helpTo}]（t時から pos） */
+const chgOf=sh=>(sh&&Array.isArray(sh.chg)?sh.chg.filter(c=>c&&c.t!=null&&c.t>sh.start&&c.t<sh.end).sort((a,b)=>a.t-b.t):[]);
+function posAt(sh,t){let pos=sh.pos,helpTo=sh.helpTo||'';for(const c of chgOf(sh))if(c.t<=t){pos=c.pos||'';helpTo=c.helpTo||''}return {pos,helpTo}}
+const noHead=p=>isHelp(p)||isOther(p); // 人数に数えない（ヘルプ・会議など）
+function segsOf(sh){const cs=chgOf(sh),out=[];let a=sh.start,p=sh.pos,h=sh.helpTo||'';for(const c of cs){if(c.t>a)out.push({from:a,to:c.t,pos:p,helpTo:h});a=c.t;p=c.pos||'';h=c.helpTo||''}if(sh.end>a)out.push({from:a,to:sh.end,pos:p,helpTo:h});return out}
+const segLabel=g=>isHelp(g.pos)&&g.helpTo?`ヘルプ→${g.helpTo}`:(g.pos||'未定');
+function posLabel(sh){const cs=chgOf(sh);if(!cs.length)return '';return segsOf(sh).map(g=>`${tLabel(g.from)}〜${segLabel(g)}`).join(' / ')}
 function calcShift(sh){
   const st=set(), staff=S.staff[sh.sid];
   if(staff&&sh.pos===PAID){const h=Math.max(0,Number(sh.paidH)||0);return {work:0,brk:0,labor:0,night:0,cost:(Number(staff.wage)||0)*h,on:false,paid:h}}
@@ -855,7 +865,13 @@ function calcShift(sh){
   const night=Math.max(0,Math.min(sh.end,st.nightTo)-Math.max(sh.start,st.nightFrom));
   const wage=Number(staff.wage)||0;
   const oa=otDaily()?Number(st.otAfter):Infinity,cost=wage*Math.min(labor,oa)+wage*st.otRate*Math.max(0,labor-oa);
-  return {work,brk,labor,night,cost,on:true,help:isHelp(sh.pos),edu:!!sh.edu&&!isHelp(sh.pos),other:isOther(sh.pos)};
+  const R={work,brk,labor,night,cost,on:true,help:isHelp(sh.pos),edu:!!sh.edu&&!isHelp(sh.pos),other:isOther(sh.pos)};
+  if(chgOf(sh).length){const sg=segsOf(sh),bs=breakStart(sh,R);let hw=0,hb=0;
+    for(const g of sg)if(isHelp(g.pos)){hw+=g.to-g.from;if(bs!=null)hb+=Math.max(0,Math.min(g.to,bs+brk)-Math.max(g.from,bs))}
+    const hl=bs!=null?Math.max(0,hw-hb):hw*labor/work;
+    R.help=hl>=labor-1e-9&&hl>0;R.helpPart=R.help?0:Math.min(labor,hl);R.helpPartCost=labor?cost*R.helpPart/labor:0;
+    R.helpTo=sg.filter(g=>isHelp(g.pos)).map(g=>g.helpTo).filter(Boolean).join('・');R.edu=!!sh.edu&&!R.help;R.other=sg.every(g=>isOther(g.pos))}
+  return R;
 }
 function breakStart(sh,c){
   if(!c.brk||noBrkRow(sh))return null;
@@ -890,16 +906,18 @@ function calcDay(date){
   for(const sh of d.shifts||[]){
     const c=calcShift(sh); rows.push(c);
     if(!S.staff[sh.sid])continue;
-    if(sh.pos&&!isOff(sh.pos))posCount[sh.pos]=(posCount[sh.pos]||0)+1;
+    if(sh.pos&&!isOff(sh.pos)){const ps=new Set(chgOf(sh).length?segsOf(sh).map(g=>g.pos).filter(Boolean):[sh.pos]);ps.forEach(p=>posCount[p]=(posCount[p]||0)+1)}
     if(c.paid!=null){cost+=c.cost;paidCost+=c.cost;paid+=c.paid;if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost}
     if(!c.on)continue;
     if(c.help){helpH+=c.labor;helpCost+=c.cost;helpRows.push({sh,c});continue} // ヘルプ（他店へ）は自店の人件費・人員に含めない（人件費調整で別に計上）
     if(c.edu){eduH+=c.labor;eduCost+=c.cost;eduRows.push({sh,c});continue} // 教育（研修）は研修費として別に管理。人件費・人員に含めない
-    cost+=c.cost; labor+=c.labor; work+=c.work; brk+=c.brk; night+=c.night;
-    if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost;
+    const hp=c.helpPart||0,hpc=c.helpPartCost||0;if(hp){helpH+=hp;helpCost+=hpc;helpRows.push({sh,c:{...c,labor:hp,cost:hpc},part:true})} // 途中からヘルプ：その時間だけ自店から外す
+    cost+=c.cost-hpc; labor+=c.labor-hp; work+=c.work; brk+=c.brk; night+=c.night;
+    if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost-hpc;
     const bs=breakStart(sh,c);if(c.other)continue; // 会議・その他は人数に数えない
+    const multi=chgOf(sh).length>0;
     for(let k=0;k<48;k++){const t=8+k/2;
-      if(t>=sh.start&&t<sh.end&&!(bs!=null&&t>=bs&&t<bs+c.brk))perHour[Math.floor(k/2)]+=0.5;}
+      if(t>=sh.start&&t<sh.end&&!(bs!=null&&t>=bs&&t<bs+c.brk)&&!(multi&&noHead(posAt(sh,t).pos)))perHour[Math.floor(k/2)]+=0.5;}
   }
   // 下方修正している月の過ぎた日（下方修正予算なし）は、実績か直近の売上を売上予算として使う
   let budget=effBud(d),pastSrc=null;if(date<today&&!rbudOf(date)&&revMonth(date.slice(0,7))){const p=pastSales(date);if(p){budget=p.v;pastSrc=p.src}}
@@ -950,7 +968,7 @@ function autoPositions(date,mode){
   const st=set(),d=ensureDay(date),w=workPositions(),hist=posHistory(date),need={},lead={},solid={};
   w.forEach(p=>{need[p]=Number(d.posIdeal?.[p]||0);lead[p]=0;solid[p]=0});
   const rows=d.shifts.filter(sh=>S.staff[sh.sid]&&sh.start!=null&&sh.end!=null&&sh.end>sh.start&&!isOff(sh.pos));
-  const keep=sh=>posInfo(sh.pos)?.kind==='free'||isHelp(sh.pos)||isOther(sh.pos)||(mode==='blank'&&sh.pos);
+  const keep=sh=>chgOf(sh).length>0||posInfo(sh.pos)?.kind==='free'||isHelp(sh.pos)||isOther(sh.pos)||(mode==='blank'&&sh.pos);
   const lv=(sid,p)=>{const L=levelOf(sid,p);return L==null?((hist[sid]||{})[p]?2:1):L};
   const put=(sh,p)=>{if(need[p]!=null){need[p]--;const L=lv(sh.sid,p);if(L>=3)lead[p]++;if(L>=2)solid[p]++}};
   rows.filter(keep).forEach(sh=>put(sh,sh.pos));
@@ -1012,8 +1030,8 @@ const targetRateOf=date=>set().rateMode==='weekday'?Number((set().targetRate||{}
 function slotState(d){
   d={...d,shifts:(d.shifts||[]).filter(x=>!isHelp(x.pos)&&!x.edu&&!isOther(x.pos))};
   const n=Array(48).fill(0),pos=Array.from({length:48},()=>({}));
-  for(const sh of d.shifts||[]){const c=calcShift(sh);if(!c.on)continue;const bs=breakStart(sh,c);
-    for(let k=0;k<48;k++){const t=8+k/2;if(t>=sh.start&&t<sh.end&&!(bs!=null&&t>=bs&&t<bs+c.brk)){n[k]++;if(sh.pos)pos[k][sh.pos]=(pos[k][sh.pos]||0)+1}}}
+  for(const sh of d.shifts||[]){const c=calcShift(sh);if(!c.on||c.help)continue;const bs=breakStart(sh,c),multi=chgOf(sh).length>0;
+    for(let k=0;k<48;k++){const t=8+k/2;if(t>=sh.start&&t<sh.end&&!(bs!=null&&t>=bs&&t<bs+c.brk)){const p=multi?posAt(sh,t).pos:sh.pos;if(multi&&noHead(p))continue;n[k]++;if(p)pos[k][p]=(pos[k][p]||0)+1}}}
   return {n,pos};
 }
 function weekHours(sid,date){return weekDates(monday(date)).reduce((a,dt)=>a+laborOf(dt,sid),0)}
@@ -1854,11 +1872,12 @@ function vShift(){
   const rows=visible.map(({sh,i})=>{
     const grp=!S.staff[sh.sid]?'未選択':isEmp(S.staff[sh.sid])?'社員':'アルバイト';
     const sepRow=grp!==lastGrp?`<tr class="sep"><td class="stk">${grp}</td><td colspan="58"></td></tr>`:'';lastGrp=grp;
-    const c=C.rows[i], bs=breakStart(sh,c);
+    const c=C.rows[i], bs=breakStart(sh,c), multi=chgOf(sh).length>0;
     let cells='';
     for(let k=(HR[0]-8)*2;k<(HR[1]-8)*2;k++){const t=8+k/2;
       const on=c.on&&t>=sh.start&&t<sh.end, br=on&&bs!=null&&t>=bs&&t<bs+c.brk;
-      cells+=`<td class="c${k%2===0?' h':''}${t>=bzF&&t<bzE?' bz':''}${t===bzF||t===bzE?' bz0':''}${on?(br?' brk':' on'):''}" data-act="brk" data-i="${i}" data-t="${t}" title="${tLabel(t)}${on?(br?' 休憩':' — タップで休憩をここへ'):''}"></td>`}
+      const cs=on&&!br&&multi?posStyle(posAt(sh,t).pos):'';
+      cells+=`<td class="c${k%2===0?' h':''}${t>=bzF&&t<bzE?' bz':''}${t===bzF||t===bzE?' bz0':''}${on?(br?' brk':' on'):''}${cs&&chgOf(sh).some(x=>x.t===t)?' chg0':''}"${cs?` style="${cs}"`:''} data-act="brk" data-i="${i}" data-t="${t}" title="${tLabel(t)}${on?(br?' 休憩':' — タップで休憩をここへ'):''}"></td>`}
     const nm=S.staff[sh.sid];
     return sepRow+`<tr style="${posStyle(sh.pos)}" class="${isEmp(nm)?'emp':''}${sh.pos===CUT?' cutrow':''}">
       <td class="stk"><select class="nm" data-f="sid" data-i="${i}" aria-label="名前">${staffOpts(sh.sid)}</select>${newTag(S.staff[sh.sid])}${sh.sid&&c.on?`<button class="pin${sh.pin?' on':''}" data-act="pin" data-i="${i}" title="${sh.pin?'決め打ち中：自動作成・調整で動かしません（押すと解除）':'押すと決め打ち（自動作成・調整で動かさない）'}">${sh.pin?'固定':'固定する'}</button><button class="pin edu${sh.edu?' on':''}" data-act="edu" data-i="${i}" title="${sh.edu?'教育（研修）中：研修費として別に計上し、人件費・人数に含めません（押すと解除）':'押すと教育（研修）にする：研修費として別に計上'}">教育</button>`:''}${sh.gen&&!sh.pin?'<span class="subtag" style="background:var(--ink)" title="社員シフトの自動作成で入れた行">自動</span>':''}${sh.sub?'<span class="subtag" title="アルバイトさんが提出した希望">提出</span>':''}${(()=>{const s=S.staff[sh.sid];if(!s?.limit28||!c.on)return '';let mx=0;for(let k=0;k<7;k++)mx=Math.max(mx,roll7(s.id,addDays(date,k)));const lim=set().limit28;return mx>lim?`<span class="tag28" title="この日を含む7日間で${n1(mx)}時間">28h超</span>`:mx>lim-3?`<span class="tag28 near" title="この日を含む7日間で${n1(mx)}時間">残${n1(lim-mx)}h</span>`:''})()}</td>
@@ -1870,7 +1889,13 @@ function vShift(){
       ${cells}
       <td class="v tm"${c.brk&&noBrkRow(sh)?' title="休憩は計算上だけです。この勤務は休憩を入れない設定なので、シフト表には休憩を置きません"':''}>${c.work?`<b>${n1(c.labor)}h</b><small>勤${n1(c.work)}・休${n1(c.brk)}${c.brk&&noBrkRow(sh)?'(配置なし)':''}${c.night?'・深'+n1(c.night):''}</small>`:'<span class="muted">—</span>'}</td>
       ${(()=>{const df=diffOf(sh);return sh.req?`<td class="v${df?' red':''}" title="${esc(df?(sh.memo||sh.why||'理由が未入力です'):'希望どおり')}" style="font-family:var(--f-body);font-size:11px">${esc(reqText(sh.req))}${df?` <b>${df.delta>0?'+':''}${n1(df.delta)}h</b>`:''}</td>`:'<td class="v muted" style="font-size:11px">—</td>'})()}
-      <td style="white-space:nowrap">${sh.cut?`<span class="cuttag">カット</span><button class="btn sm ghost" data-act="uncutRow" data-i="${i}" title="希望の時間に戻します">戻す</button>`:cuttable(sh)&&c.on?`<button class="cutbtn" data-act="cutRow" data-i="${i}" title="この日は休みにします（希望は残り、カットとして数えます）" aria-label="${esc(nm?.name||'')}をカット">カット</button>`:`<button class="del" data-act="delRow" data-i="${i}" aria-label="${esc(nm?.name||'')}の行を削除">×</button>`}</td></tr>`}).join('');
+      <td style="white-space:nowrap">${c.on&&!sh.cut?`<button class="splitbtn" data-act="chgAdd" data-i="${i}" title="1日の途中でポジションやお店（ヘルプ）を変えます。シフトのバーが途中で分かれます" aria-label="${esc(nm?.name||'')}のバーを途中で分ける">分ける</button>`:''}${sh.cut?`<span class="cuttag">カット</span><button class="btn sm ghost" data-act="uncutRow" data-i="${i}" title="希望の時間に戻します">戻す</button>`:cuttable(sh)&&c.on?`<button class="cutbtn" data-act="cutRow" data-i="${i}" title="この日は休みにします（希望は残り、カットとして数えます）" aria-label="${esc(nm?.name||'')}をカット">カット</button>`:`<button class="del" data-act="delRow" data-i="${i}" aria-label="${esc(nm?.name||'')}の行を削除">×</button>`}</td></tr>`+chgRows(sh,i,c)}).join('');
+  function chgRows(sh,i,c){if(!c.on||!Array.isArray(sh.chg)||!sh.chg.length)return '';const ncell=(HR[1]-HR[0])*2;
+    return sh.chg.map((x,j)=>{const ok=x.t>sh.start&&x.t<sh.end;return `<tr class="chgrow" style="${posStyle(x.pos)}"><td class="stk chgl">↳ 途中から</td>
+      <td colspan="2"><select class="t" data-f="chgT" data-i="${i}" data-j="${j}" aria-label="変える時刻" style="width:100%">${tOptions(x.t,sh.start+0.5,sh.end-0.5)}</select></td>
+      <td><select class="pos" data-f="chgP" data-i="${i}" data-j="${j}" aria-label="変えた後のポジション">${posOpts(x.pos).replace(/<option[^>]*>(有給|カット)<\/option>/g,'')}</select></td><td class="lvc"></td>
+      <td colspan="${ncell}" class="chgin">${isHelp(x.pos)?`<input type="text" data-f="chgH" data-i="${i}" data-j="${j}" value="${esc(x.helpTo||'')}" placeholder="ヘルプ先（例：新宿西口店）" style="width:200px;font-size:12px" aria-label="ヘルプ先">`:''}${ok?'':'<span class="pill warn">勤務時間の外です。時刻を選び直してください</span>'}<span class="hint">${tLabel(x.t)}から${esc(segLabel(x))}${isHelp(x.pos)?'（この時間は自店の人件費・人数に入れません）':''}</span></td>
+      <td colspan="3" style="text-align:right"><button class="del" data-act="chgDel" data-i="${i}" data-j="${j}" aria-label="途中の変更を消す">×</button></td></tr>`}).join('')}
   const offLine=offPA.length?`<p class="hint" style="margin:0">休み（アルバイト・表には載せません）：${offPA.map(x=>esc(S.staff[x.sh.sid].name)).join('、')} <button class="btn sm ghost" data-act="toggleOff">${S.showOff?'休みの人を隠す':'休みの人も表示'}</button></p>`:'';
   const ideal=d.ideal||Array(24).fill(0);
   const inR=i=>HOURS[i]>=HR[0]&&HOURS[i]<HR[1];
@@ -1937,7 +1962,7 @@ function vShift(){
       <div class="kpi"><span class="k">P/A人件費</span><span class="v">${yen(C.pa)}</span></div>
       <div class="kpi"><span class="k">P/A人件費率</span><span class="v">${C.paRate!=null?(C.paRate*100).toFixed(1)+'%':'—'}</span></div>
     </div>
-    ${C.helpRows.length?`<p class="hint" style="margin:0">ヘルプ（他店へ）：${C.helpRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')}→${esc(x.sh.helpTo||'行き先未入力')} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。自店の人件費・人時には含めていません（人件費調整として週報に載ります）。</p>`:''}
+    ${C.helpRows.length?`<p class="hint" style="margin:0">ヘルプ（他店へ）：${C.helpRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')}→${esc((x.part?x.c.helpTo:x.sh.helpTo)||'行き先未入力')}${x.part?'（途中から）':''} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。自店の人件費・人時には含めていません（人件費調整として週報に載ります）。</p>`:''}
     ${C.eduRows.length?`<p class="hint" style="margin:0">教育（研修費）：${C.eduRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。研修費として別に計上し、人件費・人数には含めていません。</p>`:''}
     <label class="field"><span>メモ（シフト表と印刷に「📌 連絡」として目立つように出ます）</span><textarea id="memo" data-f="memo" rows="1" placeholder="例：祝日・○○さん ホール者にレジ講習">${esc(d.memo)}</textarea></label>
     ${d.note?`<p class="hint" style="margin:-6px 0 0">カレンダーの予定メモ：<b>${esc(d.note)}</b>（変えるときはカレンダーか売上予算から）</p>`:''}</section>
@@ -2035,7 +2060,7 @@ function drawPrint(cv){
       const p=posInfo(sh.pos);ctx.fillStyle=p?PRINT_COL[p.color]||'#eee':'#f1efe9';ctx.fillRect(cx+4,y+3,dayW-8,rowH-6);
       // 1行目：ポジション（色付きの札）＋時間　2行目：休憩（黒い札：何時から何分）
       const pad=10,l1=y+rowH*0.29,l2=y+rowH*0.73,fs1=Math.min(38,rowH*0.42),fs2=Math.min(30,rowH*0.36);
-      const tag=(isHelp(sh.pos)&&sh.helpTo?`ヘルプ→${sh.helpTo}`:(sh.pos||'未定').split('/')[0])+(sh.edu?'・教育':'');
+      const tag=(chgOf(sh).length?segsOf(sh).map((g,j)=>(j?tLabel(g.from)+' ':'')+segLabel(g).split('/')[0]).join(' → '):isHelp(sh.pos)&&sh.helpTo?`ヘルプ→${sh.helpTo}`:(sh.pos||'未定').split('/')[0])+(sh.edu?'・教育':'');
       ctx.font=font(fs2,1);const tagW=Math.min(ctx.measureText(tag).width+16,dayW*0.46),th=Math.min(fs2+8,rowH*0.44);
       ctx.fillStyle=p?PRINT_TAG[p.color]||'#6f695e':'#6f695e';rr(ctx,cx+pad,l1-th/2,tagW,th,6);ctx.fill();
       ctx.fillStyle='#fff';ctx.textAlign='left';const tfs=fit(tag,tagW-14,fs2,1);ctx.font=font(tfs,1);ctx.fillText(tag,cx+pad+7,l1);
@@ -2741,7 +2766,7 @@ function vFinal(){
       if(sh.pos===PAID)return `<td class="off" style="color:var(--ink)">有給${sh.paidH?`<div style="font-weight:400">${n1(sh.paidH)}h</div>`:''}</td>`;
       if(isOff(sh.pos))return isEmp(s)?`<td class="off">休</td>`:'<td class="sh"></td>';
       if(sh.start==null||sh.end==null)return '<td class="sh"></td>';
-      return `<td class="sh" style="${posStyle(sh.pos)}"><div class="tm">${tLabel(sh.start)}–${tLabel(sh.end)}</div>${sh.pos?`<span class="ps">${esc(sh.pos)}${isHelp(sh.pos)&&sh.helpTo?`→${esc(sh.helpTo)}`:''}</span>`:''}</td>`}).join('')}</tr>`}).join('');
+      return `<td class="sh" style="${posStyle(sh.pos)}"><div class="tm">${tLabel(sh.start)}–${tLabel(sh.end)}</div>${chgOf(sh).length?segsOf(sh).map(g=>`<span class="ps" style="${posStyle(g.pos)}">${tLabel(g.from)}〜${esc(segLabel(g))}</span>`).join(' '):sh.pos?`<span class="ps">${esc(sh.pos)}${isHelp(sh.pos)&&sh.helpTo?`→${esc(sh.helpTo)}`:''}</span>`:''}</td>`}).join('')}</tr>`}).join('');
     const cnt=dates.map(dt=>(dayDoc(dt).shifts||[]).filter(sh=>calcShift(sh).on).length);
     body=ids.length?`<div class="scroll"><table class="t wk"><thead><tr><th class="nm" style="position:sticky;left:0;z-index:2">名前</th>${dates.map(dt=>{const w=wd(dt),n=dayDoc(dt).note;return `<th><span class="w ${w===6?'w-sat':w===0?'w-sun':w===5?'w-fri':''}" style="display:inline-block;min-width:1.6em;text-align:center;border-radius:3px">${WD[w]}</span> ${md(dt)}${n?`<div style="font-weight:400">${esc(n)}</div>`:''}</th>`}).join('')}</tr></thead>
       <tbody>${dates.some(dt=>String(dayDoc(dt).memo||'').trim())?`<tr class="memorow"><td class="nm">📌 連絡</td>${dates.map(dt=>{const m=String(dayDoc(dt).memo||'').trim();return m?`<td class="memo">${esc(m)}</td>`:'<td></td>'}).join('')}</tr>`:''}${rows}</tbody><tfoot><tr><td class="nm">出勤人数</td>${cnt.map(c=>`<td class="num">${c}人</td>`).join('')}</tr>
@@ -2790,7 +2815,7 @@ function dayGantt(date,forPrint){
         const bs=breakStart(sh,c);
         rows+=`<div class="g-row${S.me===sh.sid?' me':''}" style="${posStyle(sh.pos)}${S.me===sh.sid?';outline:2px solid var(--accent);border-radius:4px':''}">
           <div class="g-name">${esc(S.staff[sh.sid].name)}${isEmp(S.staff[sh.sid])?'<span class="tagemp">社員</span>':''}${newTag(S.staff[sh.sid])}${sh.edu?'<span class="tagedu">教育</span>':''}</div>
-          <div class="g-track" style="--span:${span}"><div class="g-bar" style="left:${x(sh.start)};width:calc(${x(sh.end)} - ${x(sh.start)})">${tLabel(sh.start)}–${tLabel(sh.end)}${sh.oNote?' '+esc(sh.oNote):''}</div>
+          <div class="g-track" style="--span:${span}">${chgOf(sh).length?segsOf(sh).map((g,j)=>`<div class="g-bar" style="${posStyle(g.pos)};left:${x(g.from)};width:calc(${x(g.to)} - ${x(g.from)});${j?'border-top-left-radius:0;border-bottom-left-radius:0;border-left:2px solid var(--surface)':''}">${j?'':tLabel(sh.start)+'–'+tLabel(sh.end)+' '}${esc(segLabel(g))}</div>`).join(''):`<div class="g-bar" style="left:${x(sh.start)};width:calc(${x(sh.end)} - ${x(sh.start)})">${tLabel(sh.start)}–${tLabel(sh.end)}${sh.oNote?' '+esc(sh.oNote):''}</div>`}
           ${bs!=null?`<div class="g-brk" style="left:${x(bs)};width:calc(${x(bs+c.brk)} - ${x(bs)})" title="休憩 ${tLabel(bs)}–${tLabel(bs+c.brk)}"></div>`:''}</div>
           <div class="g-time">${bs!=null?`休 ${tLabel(bs)}〜<b>${Math.round(c.brk*60)}分</b>`:'休憩なし'}</div></div>`}
       const head=`<div class="g-row g-head"><div></div><div class="g-track" style="--span:${span}">${Array.from({length:span+1},(_,i)=>`<span style="left:${x(from+i)}">${(from+i)>=24?from+i-24:from+i}</span>`).join('')}</div><div></div></div>`;
@@ -2928,7 +2953,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.08'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.09'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -4293,6 +4318,7 @@ app.addEventListener('change',e=>{
       if(f==='sid')sh.sid=el.value; else if(f==='pos'){sh.pos=el.value;if(isOff(sh.pos)){if(sh.pos===PAID&&sh.paidH==null&&sh.sid)setPaidAuto(sh,curDate());sh.start=null;sh.end=null;if(!sh.req&&sh.sid&&sh.pos!==PAID)sh.req={off:true}}}
       else if(f==='paidH'){if(el.value===''){if(sh.sid)setPaidAuto(sh,curDate());else sh.paidH=null}else{sh.paidH=Math.max(0,Number(el.value));sh.paidAuto=false}}
       else if(f==='helpTo'){sh.helpTo=el.value.trim()}
+      else if(f==='chgT'||f==='chgP'||f==='chgH'){const x=(sh.chg||[])[+el.dataset.j];if(x){if(f==='chgT')x.t=Number(el.value);else if(f==='chgP')x.pos=el.value;else x.helpTo=el.value.trim();sh.chg.sort((a,b)=>a.t-b.t)}saveDay(date);return render()}
       else if(f==='oNote'){sh.oNote=el.value.trim().slice(0,40)}
       else{sh[f]=el.value===''?null:Number(el.value);sh.bs=null;if(sh[f]!=null&&isOff(sh.pos)&&sh.pos!==PAID){sh.pos='';if(sh.req&&sh.req.off)sh.req=null} // 公休の行に時間を入れたら出勤に
         if(sh.req&&!sh.req.off&&sh.req.start===sh.start&&sh.req.end===sh.end){sh.why='';}
@@ -4452,6 +4478,11 @@ app.addEventListener('click',e=>{
   if(a==='go'){if(b.dataset.m)S.evalMode=b.dataset.m;goTab(b.dataset.t);return}
   if(a==='copyOT'){S.otCopy=true;render();const t=S.otText;try{navigator.clipboard.writeText(t).then(()=>toast('コピーしました'),()=>{document.getElementById('otBox')?.select();toast('下の文を選択してコピーしてください')})}catch(_){};return}
   if(a==='toggleOff'){S.showOff=!S.showOff;return render()}
+  if(a==='chgAdd'||a==='chgDel'){const date=curDate(),d=ensureDay(date),sh=d.shifts[+b.dataset.i];if(!sh)return;
+    if(a==='chgAdd'){const ex=chgOf(sh).map(x=>x.t);let t=Math.round((sh.start+sh.end))/2;while(ex.includes(t)&&t<sh.end-0.5)t+=0.5;if(!(t>sh.start&&t<sh.end))return toast('勤務時間が短すぎて分けられません');
+      sh.chg=(sh.chg||[]).concat({t,pos:isHelp(sh.pos)?'':(st0=>st0.find(p=>isHelp(p.name))?.name||'')(set().positions),helpTo:''}).sort((x,y)=>x.t-y.t);toast('バーを分けました。時刻とポジション（ヘルプならヘルプ先）を選んでください')}
+    else{sh.chg.splice(+b.dataset.j,1);if(!sh.chg.length)delete sh.chg}
+    saveDay(date);return render()}
   if(a==='allHours'){S.allHours=!S.allHours;return render()}
   if(a==='jump'){const el=document.getElementById(b.dataset.to);if(el){const off=(document.querySelector('header.top')?.offsetHeight||0)+(app.querySelector('.daybar')?.offsetHeight||0)+8;scrollTo({top:el.getBoundingClientRect().top+scrollY-off,behavior:'smooth'})}return}
   if(a==='evMode'){S.evalMode=b.dataset.m;return render()}
@@ -4684,7 +4715,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v121';
+  const APP_SW='v122';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
