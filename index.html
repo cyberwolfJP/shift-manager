@@ -22,22 +22,21 @@ window.__dbReady=new Promise(function(done){
   (function next(i){if(i>=src.length)return done();var el=document.createElement('script');el.src=src[i];el.onload=function(){next(i+1)};el.onerror=function(){done()};document.head.appendChild(el)})(0);
 });
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=IBM+Plex+Mono:wght@500;600&family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@300;400&display=swap">
 <style>
 /* Layout: 店のバックヤード用の業務ツール。上部にタブ、各タブは「サマリー → 明細表」の順。表は横スクロール。 */
 :root{
-  --bg:#f5f3ee; --surface:#ffffff; --sunk:#ebe7de; --line:#d6d0c3; --fg:#22201b; --muted:#6b655a;
-  --accent:#b8432a; --accent-fg:#ffffff; --ink:#1f3a5c;
+  --bg:#f4f4f1; --surface:#ffffff; --sunk:#efeee9; --line:#e2e0da; --fg:#1d1d1f; --muted:#6e6c67;
+  --accent:#c4352b; --accent-fg:#ffffff; --ink:#22344f;
   --good:#2f7a4a; --good-bg:#dcefe2; --warn:#a46a00; --warn-bg:#fbedcc; --bad:#b3261e; --bad-bg:#f8dcd8;
-  --brk:#2a2a2a; --cellbg:#fbfaf7; --emp-bg:#e3ecf6;
+  --brk:#2a2a2a; --cellbg:#fcfcfa; --emp-bg:#e8eff7;
   --gline:rgba(60,55,45,.16); --gline2:rgba(60,55,45,.07); --gbrk:#d4d0c8; --gbrk2:#c6c1b8;
   --p-yellow:#f2d64b; --p-blue:#9ec3ea; --p-green:#a9cf7a; --p-teal:#7fcdd0; --p-pink:#eea7a3; --p-red:#d9483b; --p-violet:#c7a6e6; --p-gray:#c8c3b8; --p-orange:#f1b45a;
   --p-text:#1d1b16;
-  --f-body:"BIZ UDPGothic","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
-  --f-num:"IBM Plex Mono",ui-monospace,"SFMono-Regular",monospace;
-  --f-disp:"Dela Gothic One","BIZ UDPGothic",sans-serif;
-  --f-title:"Zen Kaku Gothic New","BIZ UDPGothic",sans-serif;
+  --f-body:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic UI","Meiryo",sans-serif;
+  --f-num:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",sans-serif;
+  --f-disp:-apple-system,BlinkMacSystemFont,"Hiragino Sans","BIZ UDPGothic",sans-serif;
+  --f-title:-apple-system,BlinkMacSystemFont,"Hiragino Sans","BIZ UDPGothic",sans-serif;
+  --shadow:0 1px 2px rgba(20,20,15,.04),0 10px 28px -14px rgba(20,20,15,.12);
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#17161a; --surface:#211f24; --sunk:#2b2930; --line:#3d3a42; --fg:#ece8df; --muted:#a39d92;
@@ -126,18 +125,20 @@ textarea{resize:vertical;min-height:34px}
 table{border-collapse:collapse;font-size:12px}
 th,td{border:1px solid var(--line);padding:0}
 thead th{background:var(--sunk);font-weight:700;font-size:11px;color:var(--muted);padding:4px 6px;white-space:nowrap}
-.grid td.c{width:16px;min-width:16px;height:26px;background:var(--cellbg);cursor:pointer}
+.grid td.c{width:var(--cw,16px);min-width:var(--cw,16px);max-width:var(--cw,16px);height:30px;background:var(--cellbg);cursor:pointer}
 .grid td.c.h{border-left:1px solid var(--muted)}
-.grid th.hr{padding:3px 0;text-align:center;font-family:var(--f-num);min-width:32px}
+.grid th.hr{padding:3px 0;text-align:center;font-family:var(--f-num);min-width:calc(var(--cw,16px)*2);font-size:11px}
 .grid th.hr.peak{background:var(--p-teal);color:var(--p-text)}
 .grid td.c.on{background:var(--pc)}
 .grid td.c.brk{background:var(--brk)}
 .grid td.stk{position:sticky;left:0;z-index:2;background:var(--surface)}
 .grid thead th.stk{position:sticky;left:0;z-index:3}
 .grid select,.grid input{border:0;border-radius:0;height:26px;background:transparent;padding:0 4px}
-.grid select.nm{width:118px;font-weight:700}
-.grid select.t{width:62px;font-family:var(--f-num)}
-.grid select.pos{width:140px;background:var(--pc,transparent);color:var(--p-text);font-weight:700}
+.grid select.nm{width:104px;font-weight:700}
+.grid select.t{width:60px;font-family:var(--f-num);padding:0 2px}
+.grid select.pos{width:112px;background:var(--pc,transparent);color:var(--p-text);font-weight:700}
+.grid td.tm{line-height:1.15;padding:2px 6px}.grid td.tm b{font-size:13px}.grid td.tm small{display:block;font-size:9.5px;color:var(--muted);font-weight:400}
+.grid th.hrtog{text-align:right;padding:2px 4px}
 .grid td.v{font-family:var(--f-num);text-align:right;padding:0 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .grid td.v.red{background:var(--bad-bg);color:var(--bad);font-weight:600}
 .grid td.v.navy{background:var(--ink);color:var(--surface);font-weight:600}
@@ -437,6 +438,58 @@ body.out .brand{visibility:hidden}
 #calbadge:not(:empty){margin-left:4px;background:var(--accent);color:var(--surface);border-radius:999px;padding:0 6px;font-size:11px}
 #h28badge:not(:empty){margin-left:4px;background:var(--bad);color:var(--surface);border-radius:999px;padding:0 6px;font-size:11px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== 2.07 デザイン調整：落ち着いた白基調・角丸・やわらかい影 ===== */
+body{-webkit-font-smoothing:antialiased;letter-spacing:.01em}
+header.top{background:color-mix(in srgb,var(--surface) 84%,transparent);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);border-bottom:1px solid color-mix(in srgb,var(--fg) 8%,transparent)}
+.brand{font-weight:700;font-size:17px;letter-spacing:.06em}
+nav.tabs{gap:4px;padding:6px 16px 10px}
+nav.tabs button{border-bottom:0;border-radius:999px;padding:7px 15px;font-weight:600;color:var(--muted);transition:background .15s,color .15s}
+nav.tabs button:hover{background:var(--sunk);color:var(--fg)}
+nav.tabs button[aria-selected="true"]{background:var(--fg);color:var(--bg)}
+.subtabs{background:transparent;border-top:0;padding:2px 16px 10px}
+.subtabs button{border-color:transparent;background:var(--sunk);font-weight:600}
+main{gap:14px}
+.panel{border:1px solid color-mix(in srgb,var(--fg) 6%,transparent);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow)}
+h2{font-size:17px;font-weight:700;letter-spacing:.02em}
+.btn{border-radius:10px;font-weight:600;transition:background .15s,transform .06s,box-shadow .15s}
+.btn:active{transform:scale(.97)}
+.btn.pri{box-shadow:0 1px 2px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.18)}
+.btn.sm{padding:5px 10px;border-radius:9px}
+input[type=text],input[type=number],input[type=date],select,textarea{border-radius:8px}
+input[type=password],input[type=time],input[type=month]{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 6px;min-width:0}
+.kpi{border-radius:12px;padding:10px 12px}
+.kpi .v{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.autobar,.steps4{border-radius:12px;padding:10px 12px}
+.confirm{border-radius:10px}
+.scroll{border-radius:12px;border-color:var(--line)}
+thead th{letter-spacing:.04em}
+.ratechip{padding:4px 12px}
+.pill{font-weight:600;padding:2px 9px}
+.empty{border-radius:12px}
+.mini{font-weight:600}
+/* 日付バー：画面を下げても付いてくる */
+.daybar{position:sticky;top:var(--hdr,0px);z-index:20;padding:10px 14px;gap:8px;background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.daybar .days{gap:6px}
+.daybar .day{border-radius:12px;padding:6px 10px;gap:0;transition:background .15s,border-color .15s}
+.daybar .day .d{display:flex;align-items:center;gap:2px;font-size:13px}
+.daybar .day .dr{margin-left:auto;font-size:11px;font-weight:700}
+.daybar .day .dr.bad{color:var(--bad)}.daybar .day .dr.good{color:var(--good)}
+.daybar .day[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg);box-shadow:none}
+.daybar .day[aria-pressed="true"] .m{color:color-mix(in srgb,var(--bg) 72%,transparent)}
+.daybar .day[aria-pressed="true"] .dr.bad{color:#ff9d94}.daybar .day[aria-pressed="true"] .dr.good{color:#8fe0a8}
+#sec-grid,#sec-steps{scroll-margin-top:calc(var(--hdr,0px) + 110px)}
+.wkchk{background:var(--surface);border:1px solid color-mix(in srgb,var(--fg) 6%,transparent);border-radius:16px;box-shadow:var(--shadow)}
+.wkchk>summary{cursor:pointer;padding:14px 18px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;list-style:none}
+.wkchk>summary::-webkit-details-marker{display:none}
+.wkchk>summary::before{content:'›';display:inline-block;font-weight:700;transition:transform .15s;color:var(--muted)}
+.wkchk[open]>summary::before{transform:rotate(90deg)}
+.wkchk>summary .muted{font-size:12px}
+.wkchk-in{display:grid;gap:14px;padding:0 12px 12px}
+.wkchk-in .panel{box-shadow:none;background:var(--bg)}
+.grid tfoot input{padding:0;font-size:11px;border-radius:0}
+@media (max-width:1000px){.daybar .day .d{flex-wrap:wrap}.daybar .day .dr{margin-left:0;flex-basis:100%;order:3}.grid select.nm{width:86px}.grid select.pos{width:88px}.grid select.t{width:56px}.grid td.tm small{display:none}}
+@media (max-width:640px){.daybar .days{grid-template-columns:repeat(7,minmax(64px,1fr));overflow-x:auto}}
 </style>
 
 </head>
@@ -1582,7 +1635,7 @@ function render(){S._su=undefined;if(S.tab!=='settings')S.setOpen=false;healPosi
     document.title=`${st?.name||''} シフトマネージャー`;
     who.innerHTML=`<span>${esc(st?.name||'')}</span><span class="role ${S.role==='manager'?'mgr':''}">${isAdminStore()?(S.role==='manager'?'全店の管理者':'全店の分析'):S.role==='manager'?'管理者':'シフト提出'}${S.role==='staff'&&S.me&&S.staff[S.me]?'：'+esc(S.staff[S.me].name):''}</span>${S.role==='staff'&&S.me?'<button class="btn sm ghost" data-act="changeMe">名前を変える</button>':''}<button class="btn sm" data-act="logout">ログアウト</button>`}
   const sx=window.scrollX,sy=window.scrollY;
-  const grid=app.querySelector('.scroll');const gx=grid?grid.scrollLeft:null;
+  const grid=app.querySelector('.gridwrap');const gx=grid?grid.scrollLeft:null;
   let h='';
   if(!S.db){app.innerHTML=S.live===null?'<div class="empty">読み込み中…</div>':`<div class="login panel"><h2>シフトマネージャー</h2><div class="banner">${'アプリを読み込めませんでした。ページを開き直してください。'}</div></div>`;status();return}
   if(!S.role){app.innerHTML=vLogin();status();return}
@@ -1595,10 +1648,17 @@ function render(){S._su=undefined;if(S.tab!=='settings')S.setOpen=false;healPosi
   h+=({eval:vEval,hire:vHire,help:vHelp,req:vReq,paid:vPaid,year:vYear,skill:vSkill,submit:vSubmit,budget:vBudget,ideal:vIdealTpl,cal:vCal,shift:vShift,final:vFinal,week:vWeek,roster:vRoster,emp:vEmp,h28:v28,fare:vFare,revise:vRevise,settings:vSettings}[S.tab])();
   app.innerHTML=h;
   const cv=document.getElementById('printCv');if(cv)drawPrint(cv);
-  const g2=app.querySelector('.scroll'); if(g2&&gx!=null)g2.scrollLeft=gx; else if(g2&&S.tab==='shift'&&g2.dataset.init&&window.innerWidth<1100)g2.scrollLeft=g2.dataset.init;
+  fitGrid();const g2=app.querySelector('.gridwrap'); if(g2&&gx!=null)g2.scrollLeft=gx;
   window.scrollTo(sx,sy);
   status();
 }
+/* シフト表のマスの幅を画面に合わせる（横スクロールをなくす） */
+function fitGrid(){const hd=document.querySelector('header.top');if(hd)document.documentElement.style.setProperty('--hdr',hd.offsetHeight+'px');
+  const w=app.querySelector('.gridwrap'),t=w&&w.querySelector('table.grid');if(!t)return;
+  const n=t.querySelector('tbody tr:not(.sep)')?.querySelectorAll('td.c').length||t.querySelectorAll('thead th.hr').length*2;if(!n)return;
+  t.style.setProperty('--cw','10px');const fixed=t.scrollWidth-n*10;
+  const cw=Math.max(10,Math.min(30,Math.floor((w.clientWidth-fixed-2)/n*10)/10));t.style.setProperty('--cw',cw+'px')}
+addEventListener('resize',()=>{clearTimeout(fitGrid.t);fitGrid.t=setTimeout(fitGrid,120)});
 function posStyle(name){if(name===PAID)return `--pc:var(--p-${PAID_COLOR})`;if(name===CUT)return '--pc:var(--sunk)';const p=posInfo(name);return p?`--pc:var(--p-${p.color})`:''}
 function weekNav(){
   return `<div class="weeknav"><button class="btn sm" data-act="wk" data-n="-7" aria-label="前の週">‹</button>
@@ -1760,6 +1820,12 @@ function subStatus(){
     <p class="hint">「未」の人は、まだこの週の希望が入っていません。「希望入力」から入れてください。</p></div></details>`;
 }
 
+/* シフト表に出す時間帯：使っている時間と営業時間だけ（横スクロールを減らす） */
+function hourRange(date,C){if(S.allHours)return [8,32];
+  let a=Math.floor(bizFrom(date)),b=Math.ceil(bizEnd(date));
+  (C.d.shifts||[]).forEach((sh,i)=>{if(!C.rows[i]?.on)return;a=Math.min(a,Math.floor(sh.start));b=Math.max(b,Math.ceil(sh.end))});
+  (C.d.ideal||[]).forEach((v,i)=>{if(Number(v)>0){a=Math.min(a,HOURS[i]);b=Math.max(b,HOURS[i]+1)}});
+  return [Math.max(8,a),Math.min(32,Math.max(b,a+1))]}
 /* --- 入力タブ --- */
 function vShift(){
   const dates=weekDates(S.week), date=dates[S.dayIdx], C=calcDay(date), d=C.d, st=set();
@@ -1767,17 +1833,19 @@ function vShift(){
   const rvDay=dt=>{const V=dt.slice(0,7)===date.slice(0,7)?RV:RV2;return V&&V.days.find(z=>z.dt===dt)};
   const days=dates.map((dt,i)=>{const c=calcDay(dt),w=wd(dt);
     const cls=w===6?'w-sat':w===0?'w-sun':w===5?'w-fri':'';
+    const tr=c.rate!=null&&!moneyLocked()?targetRateOf(dt):null;
     return `<button class="day" data-act="day" data-i="${i}" aria-pressed="${i===S.dayIdx}">
-      <span class="d"><span class="w ${cls}">${WD[w]}</span>${md(dt)}${dayLocked(dt)?' <span title="確定" aria-label="確定">🔒</span>':''}</span>
-      <span class="m num">${c.cost?yen(c.cost):'未入力'}</span>
-      <span class="m">${c.rate!=null?'率 '+(c.rate*100).toFixed(1)+'%':esc(dayDoc(dt).note)||'&nbsp;'}</span>${(()=>{const x=rvDay(dt);if(!x)return '';const df=c.cost-x.cap;return `<span class="m rvm ${df>0?'bad':'good'}" title="下方修正の上限 ${yen(x.cap)}">${df>0?'−'+yen(df)+' 減らす':'OK あと'+yen(-df)}</span>`})()}</button>`}).join('');
+      <span class="d"><span class="w ${cls}">${WD[w]}</span>${md(dt)}${dayLocked(dt)?' <span title="確定" aria-label="確定">🔒</span>':''}${c.rate!=null?`<span class="dr num ${tr!=null&&c.rate*100>tr+1e-9?'bad':'good'}">${(c.rate*100).toFixed(1)}%</span>`:''}</span>
+      <span class="m num">${c.cost?yen(c.cost):(esc(dayDoc(dt).note)||'未入力')}</span>${(()=>{const x=rvDay(dt);if(!x)return '';const df=c.cost-x.cap;return `<span class="m rvm ${df>0?'bad':'good'}" title="下方修正の上限 ${yen(x.cap)}">${df>0?'−'+yen(df)+' 減らす':'OK あと'+yen(-df)}</span>`})()}</button>`}).join('');
   const weekEmpty=dates.every(dt=>!(dayDoc(dt).shifts||[]).length);
   const staffOpts=sel=>'<option value=""></option>'+staffList().map(s=>`<option value="${s.id}"${sel===s.id?' selected':''}>${esc(s.name)}</option>`).join('');
   const posOpts=sel=>'<option value=""></option>'+st.positions.map(p=>`<option${sel===p.name?' selected':''}>${esc(p.name)}</option>`).join('')+`<option${sel===PAID?' selected':''}>${PAID}</option>`+(sel===CUT?`<option selected>${CUT}</option>`:'');
-  const bzH=HOURS.filter(hh=>hh<bizFrom(date)).length,bzE0=bizEnd(date),bzN=Math.max(0,Math.min(48-bzH*2,Math.round((bzE0-Math.max(8,bizFrom(date)))*2))),aft=48-bzH*2-bzN;
-  let head=`<tr class="bandrow"><th class="stk"></th><th colspan="4"></th>${bzH?`<th colspan="${bzH*2}" class="bandp">仕込み</th>`:''}${bzN?`<th colspan="${bzN}" class="bandb">通常営業（${tLabel(bizFrom(date))}〜${tLabel(bzE0)}）</th>`:''}${aft>0?`<th colspan="${aft}" class="bandp">営業後</th>`:''}<th colspan="6"></th></tr>`+`<tr><th class="stk">名前</th><th>開始</th><th>終了</th><th>ポジション</th><th title="そのポジションのスキルレベル">Lv</th>`+
-    HOURS.map(hh=>`<th class="hr${hh>=st.peakFrom&&hh<st.peakTo?' peak':''}${hh<bizFrom(date)||hh>=bizEnd(date)?' prep':' bzh'}${hh===Math.ceil(bizFrom(date))?' bz0':''}" colspan="2">${hh>=24?hh-24:hh}</th>`).join('')+
-    `<th>勤務</th><th>休憩</th><th>労働</th><th>深夜</th><th title="LINEで受けた希望の時間">希望</th><th></th></tr>`;
+  const bzE0=bizEnd(date),HR=hourRange(date,C),HV=HOURS.filter(hh=>hh>=HR[0]&&hh<HR[1]);
+  const band=(()=>{const runs=[];for(let k=(HR[0]-8)*2;k<(HR[1]-8)*2;k++){const t=8+k/2,c=t<bizFrom(date)?'p':t<bzE0?'b':'a';if(runs.length&&runs[runs.length-1][0]===c)runs[runs.length-1][1]++;else runs.push([c,1])}
+    return runs.map(([c,n])=>c==='b'?`<th colspan="${n}" class="bandb">通常営業（${tLabel(bizFrom(date))}〜${tLabel(bzE0)}）</th>`:`<th colspan="${n}" class="bandp">${c==='p'?'仕込み':'営業後'}</th>`).join('')})();
+  let head=`<tr class="bandrow"><th class="stk"></th><th colspan="4"></th>${band}<th colspan="3" class="hrtog"><button class="mini" data-act="allHours" title="${S.allHours?'使っている時間だけにして横スクロールを減らします':'8時〜翌8時まですべて表示します'}">${S.allHours?'使う時間だけ':'全時間を表示'}</button></th></tr>`+`<tr><th class="stk">名前</th><th>開始</th><th>終了</th><th>ポジション</th><th title="そのポジションのスキルレベル">Lv</th>`+
+    HV.map(hh=>`<th class="hr${hh>=st.peakFrom&&hh<st.peakTo?' peak':''}${hh<bizFrom(date)||hh>=bizEnd(date)?' prep':' bzh'}${hh===Math.ceil(bizFrom(date))?' bz0':''}" colspan="2">${hh>=24?hh-24:hh}</th>`).join('')+
+    `<th title="労働時間（下に勤務・休憩・深夜）">時間</th><th title="LINEで受けた希望の時間">希望</th><th></th></tr>`;
   const shiftsAll=(d.shifts||[]).map((sh,i)=>({sh,i}));
   const offPA=shiftsAll.filter(x=>hidePAoff(x.sh));
   const visible=shiftsAll.filter(x=>S.showOff||!hidePAoff(x.sh)).sort((a,b)=>staffRank(S.staff[a.sh.sid])-staffRank(S.staff[b.sh.sid])||a.i-b.i);
@@ -1788,7 +1856,7 @@ function vShift(){
     const sepRow=grp!==lastGrp?`<tr class="sep"><td class="stk">${grp}</td><td colspan="58"></td></tr>`:'';lastGrp=grp;
     const c=C.rows[i], bs=breakStart(sh,c);
     let cells='';
-    for(let k=0;k<48;k++){const t=8+k/2;
+    for(let k=(HR[0]-8)*2;k<(HR[1]-8)*2;k++){const t=8+k/2;
       const on=c.on&&t>=sh.start&&t<sh.end, br=on&&bs!=null&&t>=bs&&t<bs+c.brk;
       cells+=`<td class="c${k%2===0?' h':''}${t>=bzF&&t<bzE?' bz':''}${t===bzF||t===bzE?' bz0':''}${on?(br?' brk':' on'):''}" data-act="brk" data-i="${i}" data-t="${t}" title="${tLabel(t)}${on?(br?' 休憩':' — タップで休憩をここへ'):''}"></td>`}
     const nm=S.staff[sh.sid];
@@ -1800,15 +1868,15 @@ function vShift(){
       <td><select class="pos" data-f="pos" data-i="${i}" aria-label="ポジション">${posOpts(sh.pos)}</select></td>
       ${isOther(sh.pos)?`<td class="lvc" style="padding:0 2px"><input type="text" data-f="oNote" data-i="${i}" value="${esc(sh.oNote||'')}" placeholder="内容（例：店長会議）" maxlength="40" style="width:110px;font-size:11px" aria-label="内容"></td>`:isHelp(sh.pos)?`<td class="lvc" style="padding:0 2px"><input type="text" data-f="helpTo" data-i="${i}" value="${esc(sh.helpTo||'')}" placeholder="ヘルプ先" style="width:90px;font-size:11px" aria-label="ヘルプ先"></td>`:(()=>{const L=sh.sid&&posInfo(sh.pos)?.kind==='work'?levelOf(sh.sid,sh.pos):undefined;return L===undefined?'<td class="lvc"></td>':L===null?'<td class="lvc lv0" title="未設定">–</td>':`<td class="lvc lv${L}" title="${esc(lvName(L))}">${L}</td>`})()}
       ${cells}
-      <td class="v${c.work?' red':''}">${n1(c.work)}</td><td class="v${c.brk?' navy':''}"${c.brk&&noBrkRow(sh)?' title="計算上の休憩です。この勤務は休憩を入れない設定なので、シフト表には休憩を置きません"':''}>${n1(c.brk)}${c.brk&&noBrkRow(sh)?'<div style="font-size:9px;color:var(--muted)">配置なし</div>':''}</td>
-      <td class="v">${n1(c.labor)}</td><td class="v">${n1(c.night)}</td>
+      <td class="v tm"${c.brk&&noBrkRow(sh)?' title="休憩は計算上だけです。この勤務は休憩を入れない設定なので、シフト表には休憩を置きません"':''}>${c.work?`<b>${n1(c.labor)}h</b><small>勤${n1(c.work)}・休${n1(c.brk)}${c.brk&&noBrkRow(sh)?'(配置なし)':''}${c.night?'・深'+n1(c.night):''}</small>`:'<span class="muted">—</span>'}</td>
       ${(()=>{const df=diffOf(sh);return sh.req?`<td class="v${df?' red':''}" title="${esc(df?(sh.memo||sh.why||'理由が未入力です'):'希望どおり')}" style="font-family:var(--f-body);font-size:11px">${esc(reqText(sh.req))}${df?` <b>${df.delta>0?'+':''}${n1(df.delta)}h</b>`:''}</td>`:'<td class="v muted" style="font-size:11px">—</td>'})()}
       <td style="white-space:nowrap">${sh.cut?`<span class="cuttag">カット</span><button class="btn sm ghost" data-act="uncutRow" data-i="${i}" title="希望の時間に戻します">戻す</button>`:cuttable(sh)&&c.on?`<button class="cutbtn" data-act="cutRow" data-i="${i}" title="この日は休みにします（希望は残り、カットとして数えます）" aria-label="${esc(nm?.name||'')}をカット">カット</button>`:`<button class="del" data-act="delRow" data-i="${i}" aria-label="${esc(nm?.name||'')}の行を削除">×</button>`}</td></tr>`}).join('');
   const offLine=offPA.length?`<p class="hint" style="margin:0">休み（アルバイト・表には載せません）：${offPA.map(x=>esc(S.staff[x.sh.sid].name)).join('、')} <button class="btn sm ghost" data-act="toggleOff">${S.showOff?'休みの人を隠す':'休みの人も表示'}</button></p>`:'';
   const ideal=d.ideal||Array(24).fill(0);
-  const foot=`<tr><td class="lab stk">実数</td><td colspan="4"></td>${C.perHour.map(v=>`<td colspan="2">${+v.toFixed(1)}</td>`).join('')}<td>${n1(C.work)}</td><td>${n1(C.brk)}</td><td>${n1(C.labor)}</td><td>${n1(C.night)}</td><td></td><td></td></tr>
-    <tr><td class="lab stk">理想</td><td colspan="4"></td>${ideal.map((v,i)=>`<td colspan="2"><input type="number" step="0.5" min="0" data-f="ideal" data-h="${i}" value="${v||0}" aria-label="${HOURS[i]}時の理想人数"></td>`).join('')}<td colspan="6"></td></tr>
-    <tr><td class="lab stk">過不足</td><td colspan="4"></td>${C.perHour.map((v,i)=>{const x=+(v-(ideal[i]||0)).toFixed(1);return `<td colspan="2" class="${x<0?'neg':x>0?'pos':''}">${x}</td>`}).join('')}<td colspan="6"></td></tr>`;
+  const inR=i=>HOURS[i]>=HR[0]&&HOURS[i]<HR[1];
+  const foot=`<tr><td class="lab stk">実数</td><td colspan="4"></td>${C.perHour.map((v,i)=>inR(i)?`<td colspan="2">${+v.toFixed(1)}</td>`:'').join('')}<td class="v tm"><b>${n1(C.labor)}h</b><small>勤${n1(C.work)}・休${n1(C.brk)}${C.night?'・深'+n1(C.night):''}</small></td><td></td><td></td></tr>
+    <tr><td class="lab stk">理想</td><td colspan="4"></td>${ideal.map((v,i)=>inR(i)?`<td colspan="2"><input type="number" step="0.5" min="0" data-f="ideal" data-h="${i}" value="${v||0}" aria-label="${HOURS[i]}時の理想人数"></td>`:'').join('')}<td colspan="3"></td></tr>
+    <tr><td class="lab stk">過不足</td><td colspan="4"></td>${C.perHour.map((v,i)=>{if(!inR(i))return '';const x=+(v-(ideal[i]||0)).toFixed(1);return `<td colspan="2" class="${x<0?'neg':x>0?'pos':''}">${x}</td>`}).join('')}<td colspan="3"></td></tr>`;
   const freeP=st.positions.filter(p=>p.kind==='free').map(p=>p.name);
   const posRows=st.summaryOrder.concat(freeP.filter(p=>!st.summaryOrder.includes(p))).map(p=>{const n=C.posCount[p]||0;
     if(freeP.includes(p))return `<tr><td><span class="legend"><span style="${posStyle(p)}">${esc(p)}</span></span></td><td class="r num">${n}</td><td class="r muted" colspan="2" style="font-size:11px">どこにも回せる</td></tr>`;
@@ -1825,12 +1893,12 @@ function vShift(){
       <button class="btn sm" data-act="autoPos" data-m="all">ポジション（全員やり直し）</button>
       <button class="btn sm" data-act="autoBrk">休憩を配置</button>
       <span class="hint">「ポジション別人数」の理想人数と、スキルのレベル（リーダーを優先して1人ずつ配置）・過去の担当をもとに決めます。フリー・ヘルプの人はそのままです。</span></div>${undo}`:'';
-  return `<section class="panel" aria-label="週と日の選択">
+  return `<section class="panel daybar" aria-label="週と日の選択">
     <div class="bar"><h2>シフト作成</h2>${weekNav()}
-      <span style="margin-left:auto" class="bar">${weekEmpty?`<button class="btn sm" data-act="copyWeek">前週をコピー</button>`:''}</span></div>
-    <p class="hint" style="margin:0">「希望入力」で入れた希望がここに並びます。予算・理想人数を入れて、自動配置や目標人件費率の調整で仕上げます。</p>
+      <span style="margin-left:auto" class="bar">${weekEmpty?`<button class="btn sm" data-act="copyWeek">前週をコピー</button>`:''}<button class="btn sm" data-act="jump" data-to="sec-grid">シフト表へ</button><button class="btn sm ghost" data-act="jump" data-to="sec-steps">作る順番へ</button></span></div>
+    <div class="days">${days}</div></section>
+  <section class="panel" aria-label="作る順番" id="sec-steps">
     ${confirm}
-    <div class="days">${days}</div>
     ${(()=>{const L=dates.map((dt,i)=>({dt,i,x:rvDay(dt),c:calcDay(dt)})).filter(o=>o.x);if(!L.length)return '';
       const pw=(RV||RV2).paW,tc=L.reduce((a,o)=>a+o.c.cost,0),tcap=L.reduce((a,o)=>a+o.x.cap,0),td=tc-tcap,tu=L.reduce((a,o)=>a+o.x.usual,0);
       return `<details class="rvbox" id="rvDet"${S.rvOpen!==false?' open':''}><summary><b>下方修正（この週）</b> <span class="pill ${td>0?'bad':'good'}">${td>0?`週であと ${yen(td)} 減らす（約${n1(td/pw)}h）`:`週の上限内（あと ${yen(-td)}）`}</span> <span class="muted" style="font-size:12px">普段の${Math.round(Math.min(1,(RV||RV2).k)*100)}%が上限・シフトを直すとすぐ変わります</span></summary>
@@ -1847,11 +1915,8 @@ function vShift(){
       <button class="btn sm" data-act="finishWeek" title="ポジションが空欄の人を割り振り、休憩を入れます"><i>4</i>ポジション・休憩</button>
       <button class="btn sm pri" data-act="autoWeek">1〜4をまとめて実行</button></div>
     ${alert28Html(dates)}${zairyuAlertHtml()}
-    ${subStatus()}</section>
-  ${empWeekPanel(date)}
-  ${intlWeekPanel(date)}
-  ${(()=>{const {y,m}=monthOf(date);return empRiskHtml(y,m,true)})()}
-  ${shoteiPanel(date)}
+    ${subStatus()}
+    <p class="hint" style="margin:0">「希望入力」で入れた希望がここに並びます。予算・理想人数を入れて、自動配置や目標人件費率の調整で仕上げます。上の日付は画面を下げても付いてくるので、シフト表を見たまま日を切り替えられます。</p></section>
   <section class="panel" aria-label="${md(date)}の集計">
     <div class="bar"><h2>${parse(date).getFullYear()}/${md(date)}（${WD[wd(date)]}）</h2>${(()=>{if(moneyLocked())return '<span class="ratechip muted">人件費率 🔒</span>';const W=weekStats(S.week),tr=targetRateOf(date),pc=v=>v==null?'—':(v*100).toFixed(1)+'%',col=(v,t)=>v==null||t==null?'':v>t+1e-9?'bad':'good';
   return `<span class="ratechip ${col(C.rate,tr/100)}" title="この日の人件費 ${yen(C.cost)} ÷ 売上予算 ${C.budget?yen(C.budget):'未入力'}（目標${tr}%）">この日 人件費率 <b>${pc(C.rate)}</b><small>目標${tr}%${C.paidCost?`・うち有給 ${yen(C.paidCost)}`:''}</small></span>${reviseChip(date)}<span class="ratechip ${col(W.rate,W.target)}" title="${md(S.week)}〜${md(addDays(S.week,6))}の人件費 ${yen(W.cost)} ÷ 売上予算 ${W.bud?yen(W.bud):'未入力'}">この週 人件費率 <b>${pc(W.rate)}</b><small>${W.target!=null?'目標'+(W.target*100).toFixed(1)+'%':''}${W.paidC?`・うち有給 ${yen(W.paidC)}`:''}</small></span>`})()}${(()=>{const E=evalPeriod([date]);return E?`<button class="mini" data-act="go" data-t="eval" data-m="day" title="この日の評価を開く">評価 <b>${E.score}</b>点 <span class="grade g-${E.grade}" style="width:20px;height:20px;font-size:12px;border-radius:4px">${E.grade}</span></button>`:''})()}
@@ -1878,18 +1943,25 @@ function vShift(){
       <label class="field"><span>備考欄</span><input id="note" type="text" data-f="note" value="${esc(d.note)}" placeholder="例：祝日、POS入れ替え"></label>
       <label class="field"><span>メモ（指示・作業）</span><textarea id="memo" data-f="memo" rows="1" placeholder="例：○○さん ホール者にレジ講習">${esc(d.memo)}</textarea></label>
     </div></section>
-  <section class="panel" aria-label="シフト表">
+  <section class="panel" aria-label="シフト表" id="sec-grid">
     <div class="bar"><h2>シフト表</h2>${dayLocked(date)?'<span class="pill good">🔒 確定済み</span>':'<span class="hint">色付きのマスをタップすると、その時刻に休憩（黒）を移動できます</span>'}
       <span style="margin-left:auto" class="bar"><button class="btn sm ${dayLocked(date)?'':'ghost'}" data-act="lockDay" title="確定すると、まとめて実行・自動の調整・手での編集でこの日が変わりません">${dayLocked(date)?'確定を解除':'🔒 この日を確定'}</button>${dayLocked(date)?'':'<button class="btn sm ghost" data-act="clearDay">この日を空にする</button><button class="btn sm pri" data-act="addRow">＋ 行を追加</button>'}</span></div>
     ${autobar}
-    ${(d.shifts||[]).length?`<div class="scroll${dayLocked(date)?' locked':''}" data-init="${(st.peakFrom-8-2)*32}"><table class="grid"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`:
+    ${(d.shifts||[]).length?`<div class="scroll gridwrap${dayLocked(date)?' locked':''}"><table class="grid"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`:
       `<div class="empty">まだシフトがありません。「＋ 行を追加」で名前・開始・終了・ポジションを選ぶと、勤務・休憩・労働・深夜時間と人件費が自動で計算されます。${staffList().length?'':'<br>先に「マスタ → 名簿」でスタッフを登録してください。'}</div>
-       <div class="scroll"><table class="grid"><thead>${head}</thead><tfoot>${foot}</tfoot></table></div>`}
+       <div class="scroll gridwrap"><table class="grid"><thead>${head}</thead><tfoot>${foot}</tfoot></table></div>`}
     ${offLine}
     ${brkWarnHtml(date)}
     ${(d.shifts||[]).length?`<details${S.shortOpen?' open':''} id="shortDet"><summary style="cursor:pointer;font-weight:700;font-size:13px">どの時間帯に、どのポジションが足りないか（通常営業が基本） ${(()=>{const R=shortages(date);return R.ready?(R.items.length?`<span class="pill bad">${n1(R.posH)}人時</span>`:'<span class="pill good">なし</span>'):''})()}</summary><div style="margin-top:8px;display:grid;gap:8px">${shortMatrix(date)}${shortHtml(date)}</div></details>`:''}
     <div class="legend">${st.positions.map(p=>`<span style="${posStyle(p.name)}">${esc(p.name)}</span>`).join('')}<span style="--pc:var(--brk);color:var(--bg)">休憩</span></div>
   </section>
+  <details class="wkchk" id="wkDet"${S.wkOpen?' open':''}><summary><b>週のチェック</b><span class="muted">社員の週・留学生の28時間・社員の残業と公休・所定労働時間</span>${(()=>{const n=check28(dates).filter(x=>x.level==='over').length;return n?`<span class="pill bad">28時間超 ${n}人</span>`:''})()}</summary>
+  <div class="wkchk-in">
+  ${empWeekPanel(date)}
+  ${intlWeekPanel(date)}
+  ${(()=>{const {y,m}=monthOf(date);return empRiskHtml(y,m,true)})()}
+  ${shoteiPanel(date)}
+  </div></details>
   ${recruitPanel(date)}
   ${fairPanel()}
   ${(()=>{const xs=weekDiffs();if(!xs.length)return '';
@@ -2858,7 +2930,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.06'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.07'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -4382,6 +4454,8 @@ app.addEventListener('click',e=>{
   if(a==='go'){if(b.dataset.m)S.evalMode=b.dataset.m;goTab(b.dataset.t);return}
   if(a==='copyOT'){S.otCopy=true;render();const t=S.otText;try{navigator.clipboard.writeText(t).then(()=>toast('コピーしました'),()=>{document.getElementById('otBox')?.select();toast('下の文を選択してコピーしてください')})}catch(_){};return}
   if(a==='toggleOff'){S.showOff=!S.showOff;return render()}
+  if(a==='allHours'){S.allHours=!S.allHours;return render()}
+  if(a==='jump'){const el=document.getElementById(b.dataset.to);if(el){const off=(document.querySelector('header.top')?.offsetHeight||0)+(app.querySelector('.daybar')?.offsetHeight||0)+8;scrollTo({top:el.getBoundingClientRect().top+scrollY-off,behavior:'smooth'})}return}
   if(a==='evMode'){S.evalMode=b.dataset.m;return render()}
   if(a==='evDay'){let i=S.dayIdx+Number(b.dataset.n);if(i<0){S.week=addDays(S.week,-7);i=6}if(i>6){S.week=addDays(S.week,7);i=0}S.dayIdx=i;remember();return render()}
   if(a==='evGo'){const dt=b.dataset.d;S.week=monday(dt);S.dayIdx=(wd(dt)+6)%7;S.evalMode='day';remember();return render()}
@@ -4582,7 +4656,7 @@ app.addEventListener('click',e=>{const b=e.target.closest('[data-bo]');if(!b||b.
 });
 app.addEventListener('toggle',e=>{if(e.target.id==='boDet')S.boOpen=e.target.open},true);
 app.addEventListener('input',e=>{if(e.target.id!=='reportNote')return;S.reportNote=e.target.value;try{localStorage.setItem('shiftapp:report:'+S.store+':'+S.week,S.reportNote)}catch(_){}});
-app.addEventListener('toggle',e=>{if(e.target.dataset&&e.target.dataset.rcdet){const x=(S.rcP||[]).find(y=>y.id===e.target.dataset.rcdet);if(x)x.open=e.target.open}if(e.target.id==='fairDet')S.fairOpen=e.target.open;if(e.target.id==='rcPasteDet')S.rcPasteOpen=e.target.open;if(e.target.id==='rvDet')S.rvOpen=e.target.open;if(e.target.id==='rsDet')S.rsOpen=e.target.open;if(e.target.id==='recDet')S.recOpen=e.target.open;if(e.target.id==='h28Det')S.h28Open=e.target.open;if(e.target.id==='budToolDet')S.budToolOpen=e.target.open;if(e.target.id==='paidNoDet')S.paidNoOpen=e.target.open;if(e.target.id==='sidDet')S.sidOpen=e.target.open;if(e.target.id==='subDet')S.subOpen=e.target.open;if(e.target.id==='createDet')S.createOpen=e.target.open;if(e.target.id==='reqDet')S.reqOpen=e.target.open;if(e.target.id==='bulkDet')S.bulkOpen=e.target.open;if(e.target.id==='shortDet')S.shortOpen=e.target.open;if(e.target.id==='idealDet')S.idealOpen=e.target.open;if(e.target.id==='shortListDet')S.shortListOpen=e.target.open},true);
+app.addEventListener('toggle',e=>{if(e.target.dataset&&e.target.dataset.rcdet){const x=(S.rcP||[]).find(y=>y.id===e.target.dataset.rcdet);if(x)x.open=e.target.open}if(e.target.id==='fairDet')S.fairOpen=e.target.open;if(e.target.id==='rcPasteDet')S.rcPasteOpen=e.target.open;if(e.target.id==='rvDet')S.rvOpen=e.target.open;if(e.target.id==='rsDet')S.rsOpen=e.target.open;if(e.target.id==='recDet')S.recOpen=e.target.open;if(e.target.id==='h28Det')S.h28Open=e.target.open;if(e.target.id==='budToolDet')S.budToolOpen=e.target.open;if(e.target.id==='paidNoDet')S.paidNoOpen=e.target.open;if(e.target.id==='sidDet')S.sidOpen=e.target.open;if(e.target.id==='subDet')S.subOpen=e.target.open;if(e.target.id==='wkDet')S.wkOpen=e.target.open;if(e.target.id==='createDet')S.createOpen=e.target.open;if(e.target.id==='reqDet')S.reqOpen=e.target.open;if(e.target.id==='bulkDet')S.bulkOpen=e.target.open;if(e.target.id==='shortDet')S.shortOpen=e.target.open;if(e.target.id==='idealDet')S.idealOpen=e.target.open;if(e.target.id==='shortListDet')S.shortListOpen=e.target.open},true);
 document.getElementById('who').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;
   if(b.dataset.act==='logout')logout();
   if(b.dataset.act==='changeMe'){S.me='';try{localStorage.removeItem('shiftapp:me:'+S.store)}catch(_){};S.draft=null;render()}});
@@ -4612,7 +4686,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v119';
+  const APP_SW='v120';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
