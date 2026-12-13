@@ -294,7 +294,7 @@ table.wk tr.me td{background:var(--warn-bg)}
 .bdow{font-size:12px;font-weight:700;color:var(--muted);text-align:center;padding:2px 0}
 .bcell{border:1px solid var(--line);border-radius:6px;padding:4px;display:flex;flex-direction:column;gap:3px;background:var(--surface);min-width:0}
 .bcell.blank{border:none;background:none}.bcell.we{background:var(--sunk)}.bcell.today{outline:2px solid var(--accent);outline-offset:-1px}
-.bcell .bh{display:flex;gap:4px;align-items:center;font-size:12px}.bcell .bh span{color:var(--muted)}.bcell .bh .pill{margin-left:auto;font-size:10px;padding:0 4px}
+.bcell .bh{display:flex;gap:4px;align-items:center;font-size:12px}.bcell .wdcp{font:inherit;font-size:11px;line-height:1;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:6px;padding:2px 5px;cursor:pointer}.bcell .wdcp:hover{color:var(--fg);border-color:var(--fg)}.bcell .bh span{color:var(--muted)}.bcell .bh .pill{margin-left:auto;font-size:10px;padding:0 4px}
 .bcell input{width:100%;min-width:0;font-size:13px;padding:3px 4px}.bcell input[type=text]{font-size:11px}
 @media (max-width:640px){.bcal{gap:2px}.bcell{padding:2px}.bcell input{font-size:12px;padding:2px}.bcell input[type=text]{display:none}}
 .subtabs{display:flex;gap:6px;overflow-x:auto;padding:8px 16px;background:var(--sunk);border-top:1px solid var(--line);scrollbar-width:none}
@@ -2953,7 +2953,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.09'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.10'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -3439,7 +3439,7 @@ function vBudget(){const st=set(),ym=S.bym||ymOf(S.week),ds=monthDays(ym),y=+ym.
   const W=st.budgetWeights||DEFAULT_SETTINGS.budgetWeights,order=[1,2,3,4,5,6,0];
   const lead=(wd(ds[0])+6)%7;let cells='';for(let i=0;i<lead;i++)cells+='<div class="bcell blank"></div>';
   for(const d of ds){const w=wd(d),b=budOf(d),C=calcDay(d),note=S.days[d]?.note||'';
-    cells+=`<div class="bcell${d===today?' today':''}${w===0||w===6?' we':''}"><div class="bh"><b>${+d.slice(8)}</b><span>${WD[w]}</span>${C.cost>0&&C.budget?`<span class="pill ${C.cost/C.budget>MR/100?'bad':'good'}" title="シフトの人件費率（${useRev()&&rbudOf(d)?'下方修正予算':'売上予算'}で計算）">${(C.cost/C.budget*100).toFixed(1)}%</span>`:''}</div>
+    cells+=`<div class="bcell${d===today?' today':''}${w===0||w===6?' we':''}"><div class="bh"><b>${+d.slice(8)}</b><span>${WD[w]}</span>${b?`<button class="wdcp" data-act="bCopyWd" data-d="${d}" title="${WD[w]}曜日のほかの日にも ${yen(b)} を入れます" aria-label="${md(d)}の予算をほかの${WD[w]}曜日にコピー">⇣</button>`:''}${C.cost>0&&C.budget?`<span class="pill ${C.cost/C.budget>MR/100?'bad':'good'}" title="シフトの人件費率（${useRev()&&rbudOf(d)?'下方修正予算':'売上予算'}で計算）">${(C.cost/C.budget*100).toFixed(1)}%</span>`:''}</div>
       <input type="number" step="1000" min="0" inputmode="numeric" id="bd_${d}" data-bud="${d}" value="${b||''}" placeholder="0" aria-label="${md(d)}の売上予算"${useRev()&&rbudOf(d)?' class="bold-off"':''}>
       <label class="rbud${rbudOf(d)?' on':''}"><span>下方修正</span><input type="number" step="1000" min="0" inputmode="numeric" id="rb_${d}" data-rbud="${d}" value="${rbudOf(d)||''}" placeholder="—" aria-label="${md(d)}の下方修正予算"></label>
       <input type="text" id="bn_${d}" data-bnote="${d}" value="${esc(note)}" placeholder="メモ" maxlength="30" aria-label="${md(d)}のメモ"></div>`}
@@ -3447,7 +3447,11 @@ function vBudget(){const st=set(),ym=S.bym||ymOf(S.week),ds=monthDays(ym),y=+ym.
   const G=goalOf(ym),gd=tot-G;
   return `<section class="panel"><div class="bar"><h2>売上予算（日ごと）</h2>${nav}</div>
     <p class="hint" style="margin:0">カレンダーの各日に、その日の売上予算を入れてください（シフト作成の「売上予算」と同じ値です）。下の「下方修正」に金額を入れた日は、下方修正予算でシフトを計算できます。</p>
-    ${boPanel(ym)}
+    <div class="autobar wdfill" style="flex-wrap:wrap;align-items:flex-end"><b style="align-self:center">曜日ごとに同じ金額を入れる</b>
+      ${order.map(w=>`<label class="field" style="margin:0"><span>${WD[w]}</span><input type="number" step="1000" min="0" inputmode="numeric" id="wdb${w}" placeholder="${wdAvg[order.indexOf(w)]?Math.round(wdAvg[order.indexOf(w)]/1000)*1000:''}" style="width:96px" aria-label="${WD[w]}曜日の売上予算"></label>`).join('')}
+      <label style="font-size:13px;align-self:center"><input type="checkbox" id="wdbOver"> 入力済みの日も上書き</label>
+      <button class="btn pri" data-act="wdFill">この月に入れる</button>
+      <span class="hint" style="flex-basis:100%">金額を入れた曜日だけ、この月のその曜日すべてに入れます（確定した日はそのまま）。1日だけ入れて同じ曜日に広げたいときは、カレンダーの日にちの横の「⇣」を押してください。</span></div>
     <div class="autobar" style="flex-wrap:wrap"><b>シフトで使う予算</b>
       <label class="radio"><input type="radio" name="budMode" data-budmode="orig"${useRev()?'':' checked'}> もともとの予算</label>
       <label class="radio"><input type="radio" name="budMode" data-budmode="rev"${useRev()?' checked':''}> 下方修正予算（入れた日だけ）</label>
@@ -4514,6 +4518,14 @@ app.addEventListener('click',e=>{
   if(a==='bym'){const [Y,M]=(S.bym||ymOf(S.week)).split('-').map(Number),d=new Date(Y,M-1+ +b.dataset.n,1);S.bym=d.getFullYear()+'-'+pad(d.getMonth()+1);return render()}
   if(a==='bymNow'){S.bym=ymOf(today);return render()}
   if(a==='bwPast'){const W=weightsFromPast();if(!W)return toast('過去の売上予算がまだありません');S.settings=S.settings||clone(DEFAULT_SETTINGS);S.settings.budgetWeights=W;saveSettings();toast('直近の売上予算から曜日の比率を出しました');return render()}
+  if(a==='wdFill'||a==='bCopyWd'){if(moneyGate())return;const ym=S.bym||ymOf(S.week),days=monthDays(ym).filter(d=>!dayLocked(d));let n=0,keep=0;
+    if(a==='wdFill'){const v={},over=document.getElementById('wdbOver')?.checked;for(let w=0;w<7;w++){const x=Number(document.getElementById('wdb'+w)?.value);if(x>0)v[w]=Math.round(x)}
+      if(!Object.keys(v).length)return toast('入れたい曜日に金額を入れてください');
+      for(const d of days){const x=v[wd(d)];if(x==null)continue;if(budOf(d)>0&&!over&&budOf(d)!==x){keep++;continue}if(budOf(d)!==x){setBudget(d,x);n++}}}
+    else{const src=b.dataset.d,x=budOf(src),w=wd(src),tg=days.filter(d=>d!==src&&wd(d)===w),diff=tg.filter(d=>budOf(d)>0&&budOf(d)!==x);
+      const over=!diff.length||confirm(`${WD[w]}曜日のほかの日に ${yen(x)} を入れます。\nすでに違う金額が入っている${diff.length}日（${diff.map(md).join('・')}）も上書きしますか？\n（キャンセルなら空いている日だけに入れます）`);
+      for(const d of tg){if(budOf(d)>0&&budOf(d)!==x&&!over){keep++;continue}if(budOf(d)!==x){setBudget(d,x);n++}}}
+    toast(n?`${n}日に入れました${keep?`（入力済みの${keep}日はそのまま）`:''}`:keep?`入力済みの${keep}日はそのままにしました`:'変える日はありませんでした');return render()}
   if(a==='bCopyPrev'){if(moneyGate())return;const ym=S.bym||ymOf(S.week),[Y,M]=ym.split('-').map(Number),pd=new Date(Y,M-2,1),pym=pd.getFullYear()+'-'+pad(pd.getMonth()+1);
     const sum=Array(7).fill(0),cnt=Array(7).fill(0);for(const d of monthDays(pym)){const v=budOf(d);if(v>0){sum[wd(d)]+=v;cnt[wd(d)]++}}
     if(!cnt.some(Boolean))return toast('前の月に売上予算が入っていません');let n=0;
@@ -4715,7 +4727,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v122';
+  const APP_SW='v123';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
