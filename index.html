@@ -1030,7 +1030,8 @@ function weekRateInfo(date){const st=set(),MR=Number(st.monthRate??24),wk=monday
 function rateShift(R){const atMR=R.cap-R.budW*R.MR/100,saved=atMR-R.others;return {saved,txt:Math.abs(R.rate-R.MR)<0.05?`月間目標どおり ${R.MR}%`:saved>0?`ほかの日の人件費が月間目標より ${yen(Math.round(saved))} 少なく済む見込み → その分を今週に回して ${R.rate}% まで使えます`:`ほかの日の人件費が月間目標より ${yen(Math.round(-saved))} 多い見込み → 今週は ${R.rate}% に抑えて月で${R.MR}%に戻します`}}
 function rateWhy(R){if(moneyLocked())return '金額が隠れているあいだは月間目標をそのまま使います。';
   return `${+R.ym.slice(5)}月の人件費の枠 ${yen(R.cap)}（${R.rm?`下方修正：過ぎた日は実績か直近の売上で計算、予算より ${yen(Math.round(R.pastAdj))} 少なく見ています・`:''}売上予算×${R.MR}%）から、ほかの日の分 ${yen(R.others)}（シフト済み${R.act}日 ${yen(R.actCost)}・未作成${R.est}日は予算×${R.MR}%で ${yen(R.estCost)}）を引いた ${yen(R.allow)} を、この週の売上予算 ${yen(R.budW)} で割っています。${R.noBud?`売上予算が未入力の日が${R.noBud}日あります（枠に入りません）。`:''}`}
-const targetRateOf=date=>set().rateMode==='weekday'?Number((set().targetRate||{})[wd(date)]??22):weekRateInfo(date).rate;
+// 目標人件費率：月間の目標をそのまま使う（前の週からの持ち越しはしない）。曜日ごとに決める設定ならその値
+const targetRateOf=date=>set().rateMode==='weekday'?Number((set().targetRate||{})[wd(date)]??22):Number(set().monthRate??24);
 function slotState(d){
   d={...d,shifts:(d.shifts||[]).filter(x=>!isHelp(x.pos)&&!x.edu&&!isOther(x.pos))};
   const n=Array(48).fill(0),pos=Array.from({length:48},()=>({}));
@@ -1952,8 +1953,7 @@ function vShift(){
   return `<span class="ratechip ${col(C.rate,tr/100)}" title="この日の人件費 ${yen(C.cost)} ÷ 売上予算 ${C.budget?yen(C.budget):'未入力'}（目標${tr}%）">この日 人件費率 <b>${pc(C.rate)}</b><small>目標${tr}%${C.paidCost?`・うち有給 ${yen(C.paidCost)}`:''}</small></span>${reviseChip(date)}<span class="ratechip ${col(W.rate,MS.MR/100)}" title="${md(S.week)}〜${md(addDays(S.week,6))}の人件費 ${yen(W.cost)} ÷ 売上予算 ${W.bud?yen(W.bud):'未入力'}">週間 <b>${pc(W.rate)}</b><small>目標${MS.MR}%${W.paidC?`・うち有給 ${yen(W.paidC)}`:''}</small></span><span class="ratechip ${col(MS.rate,MS.MR/100)}" title="${+MS.ym.slice(5)}月のシフトを作った${MS.n}日の人件費 ${yen(MS.cost)} ÷ その日の売上予算 ${yen(MS.bud)}">月間 <b>${pc(MS.rate)}</b><small>目標${MS.MR}%・${MS.n}/${MS.days}日分</small></span>`})()}${(()=>{const E=evalPeriod([date]);return E?`<button class="mini" data-act="go" data-t="eval" data-m="day" title="この日の評価を開く">評価 <b>${E.score}</b>点 <span class="grade g-${E.grade}" style="width:20px;height:20px;font-size:12px;border-radius:4px">${E.grade}</span></button>`:''})()}
       ${ocLabel(date)}<span class="muted" style="font-size:12px">${(()=>{const I=idealCostOf(date);return `理想人件費 ${yen(I)}／比較 <b class="num ${C.cost-I>0?'cell-bad':'cell-good'}">${C.cost?yen(C.cost-I):'—'}</b>`})()}</span></div>
     ${(()=>{const tr=targetRateOf(date),cap=C.budget*tr/100,over=C.cost-cap;
-      const RI=set().rateMode==='weekday'?null:weekRateInfo(date);
-      return `<div class="autobar"><b>目標人件費率 ${tr}%</b>${RI?`<span class="hint" title="${esc(rateWhy(RI))}">（月間${RI.MR}% → 今週${RI.rate}%：${esc(rateShift(RI).txt.replace(/^.*→ /,''))}${Math.abs(RI.rate-RI.MR)>=0.05?`。${rateShift(RI).saved>0?'ほかの日で余った分':'ほかの日で使いすぎた分'} ${yen(Math.abs(Math.round(rateShift(RI).saved)))}`:''}）</span>`:''}${C.budget?`<span class="num">上限 ${yen(cap)}</span><span class="pill ${over>0?'bad':'good'}">${over>0?`${yen(over)} 超過`:`あと${yen(-over)} 余裕`}</span>`:'<span class="hint">売上予算を入れると上限が出ます</span>'}
+      return `<div class="autobar"><b>目標人件費率 ${tr}%</b>${C.budget?`<span class="num">上限 ${yen(cap)}</span><span class="pill ${over>0?'bad':'good'}">${over>0?`${yen(over)} 超過`:`あと${yen(-over)} 余裕`}</span>`:'<span class="hint">売上予算を入れると上限が出ます</span>'}
         <button class="btn sm" data-act="adjDay"${C.budget&&over>0?'':' disabled'}>この日を目標に合わせる</button>
         <span class="hint">理想人数を下回らない範囲で、人が多い時間帯の端だけを30分ずつ短くします。社員は変えません。</span></div>`})()}
     ${(()=>{const ts=tasksOn(date),es=entriesOf(date),pd=paidOn(date);if(!ts.length&&!es.length&&!pd.length)return '';
@@ -2302,7 +2302,7 @@ function drawReport(week,comment){
     c.fillStyle=bad?'#f8dcd8':'#f1eee8';c.fillRect(x,ky,kw,kh);T(c,k,x+24,ky+44,26,{col:'#6b655a',b:1,max:kw-48});T(c,v,x+24,ky+112,56,{b:1,max:kw-48,col:bad?'#b3261e':'#1d1b16'});
     if(s){const g=GOOD[k],col=g==null?'#6b655a':g?'#2f7a4a':'#b3261e';T(c,s,x+24,ky+176,24,{col,b:g!=null,max:kw-48})}});
   // 目標人件費率の説明（月間目標 → 今週の目標、なぜずれるか）
-  let tgH=0;if(set().rateMode!=='weekday'){const RI=weekRateInfo(week),RS=rateShift(RI),ty0=ky+kh+30;tgH=136;
+  let tgH=0;if(false){const RI=weekRateInfo(week),RS=rateShift(RI),ty0=ky+kh+30;tgH=136;
     c.fillStyle='#eef3f8';c.fillRect(M,ty0,W0-2*M,tgH-16);c.fillStyle='#3d6a99';c.fillRect(M,ty0,14,tgH-16);
     T(c,`目標人件費率　月間 ${RI.MR}% → 今週 ${RI.rate}%`,M+40,ty0+34,30,{b:1,col:'#1f3f63'});
     T(c,RS.txt,M+40,ty0+72,26,{b:1,col:'#1d1b16',max:W0-2*M-80});
@@ -2962,7 +2962,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.11'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.12'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -4216,9 +4216,9 @@ function vSettings(){
   const rateSec=`<section class="panel"><h2>目標人件費率・理想人件費（曜日別）</h2>
     ${(()=>{const mm=st.rateMode!=='weekday',RI=weekRateInfo(S.week||iso(new Date()));
       return `<div class="autobar" style="flex-wrap:wrap"><label class="field" style="margin:0"><span>月間の目標人件費率（%）</span><input type="number" step="0.5" min="0" max="100" id="s_monthRate" data-sset="monthRate" value="${st.monthRate??24}" style="width:90px"></label>
-        <label style="font-size:13px"><input type="radio" name="rmode" data-rmode="month"${mm?' checked':''}> 月間の目標から週ごとに自動で決める</label>
+        <label style="font-size:13px"><input type="radio" name="rmode" data-rmode="month"${mm?' checked':''}> 月間の目標を使う（毎日・毎週とも同じ目標）</label>
         <label style="font-size:13px"><input type="radio" name="rmode" data-rmode="weekday"${mm?'':' checked'}> 曜日ごとに決める</label></div>
-      ${mm?`<p class="hint" style="margin:0">表示中の週（${md(monday(S.week||iso(new Date())))}〜）の目標：<b>${RI.rate}%</b>。${esc(rateWhy(RI))}</p>`:''}`})()}
+      `})()}
     ${(()=>{const A=avgWage(),lk=moneyLocked();
       return `<div class="autobar"><b>在籍スタッフの平均時給</b><span class="num">${A.n?yen(A.avg):'—'}</span><span class="hint">${A.n?`時給が入っている在籍${A.n}人の平均（社員を含む）`:'名簿に時給が入っていません'}${lk?'。閲覧用パスワードで解除すると金額が出ます':''}</span></div>`})()}
     <div class="scroll"><table class="t"><thead><tr><th>曜日</th>${st.rateMode==='weekday'?'<th>目標人件費率（%）</th>':''}<th class="r">理想人数（人時）</th><th class="r">平均時給×人時</th><th>人件費調整（円・±）</th><th class="r">理想人件費</th></tr></thead><tbody>${[1,2,3,4,5,6,0].map(w=>{const I=idealHrsW(w),A=avgWage();
@@ -4738,7 +4738,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v124';
+  const APP_SW='v125';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
