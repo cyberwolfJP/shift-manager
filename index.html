@@ -1124,7 +1124,7 @@ function fairCtx(week){const F={};
     if(legalCut(sh))rq=cur;
     const f=F[sh.sid]=F[sh.sid]||{req:0,cut:0};f.req+=rq??cur;f.cut+=Math.max(0,(rq??cur)-cur)}
   return F}
-function adjustDay(date,F){
+function adjustDay(date,F,opt){opt=opt||{};
   if(dayLocked(date))return {ok:false,cut:0,msg:`${md(date)}：確定した日なので変えていません`};
   const st=set(),d=ensureDay(date),ideal=(d.ideal||[]).map(Number),budget=effBud(d),rate=targetRateOf(date);
   if(!budget)return {ok:false,msg:`${md(date)}：売上予算が入っていないので調整できません`};
@@ -1135,15 +1135,19 @@ function adjustDay(date,F){
   // 休憩の位置を今の場所で固定してから削る（休憩が混む時間に動かないように）
   for(const sh of d.shifts){const c=calcShift(sh);if(c.on&&c.brk&&sh.bs==null)sh.bs=breakStart(sh,c)}
   const before=new Map(d.shifts.map(sh=>[sh,{start:sh.start,end:sh.end}])),log=new Map();
-  F=F||fairCtx(monday(date));const maxDay=Number(st.fairMaxDay??2),maxRatio=Number(st.fairMaxRatio??25)/100;let blocked=0;
+  F=F||fairCtx(monday(date));const maxDay=opt.noFair?99:Number(st.fairMaxDay??2),maxRatio=opt.noFair?1:Number(st.fairMaxRatio??25)/100;let blocked=0;const why={emp:0,fix:0,min:0,fair:0,ideal:0};
   for(let guard=0;guard<300&&cost>cap;guard++){
+    for(const k in why)why[k]=0; // 最後に止まったときの理由を残す
     const B=hourCover(d),OCB=ocUsed()?ocState(date,d.shifts):null;let best=null,bs=-Infinity;
     for(const sh of d.shifts){const c=calcShift(sh),staff=S.staff[sh.sid];
-      if(!c.on||c.help||c.edu||!staff||fixedRow(sh)||(!st.adjustEmployees&&staff.kind==='社員'))continue;
-      if(sh.end-sh.start-0.5<Number(st.minShift||4))continue;
+      if(!c.on||c.help||c.edu||!staff||noCostOf(sh))continue;
+      if(fixedRow(sh)){why.fix++;continue}
+      if(!(st.adjustEmployees||opt.emp)&&staff.kind==='社員'){why.emp++;continue}
+      if(sh.end-sh.start-0.5<Number(st.minShift||4)){why.min++;continue}
       // 公平さ：1日で希望から削るのは最大${maxDay}時間、週で希望の${maxRatio*100}%まで。それを超えるカットはしない
       const rq=reqHours(sh)??((before.get(sh).end-before.get(sh).start)),dayCut=rq-(sh.end-sh.start-0.5),f=F[sh.sid]||{req:rq,cut:0},ratio=(f.cut+0.5)/Math.max(f.req,0.5);
-      if(dayCut>maxDay+1e-9||ratio>maxRatio+1e-9){blocked++;continue}
+      if(dayCut>maxDay+1e-9||ratio>maxRatio+1e-9){blocked++;why.fair++;continue}
+      let anyOk=false;
       for(const edge of ['end','start']){
         const old=sh[edge],t=edge==='end'?sh.end-0.5:sh.start,h=Math.floor(t-8);
         sh[edge]=edge==='end'?sh.end-0.5:sh.start+0.5;
@@ -1152,12 +1156,13 @@ function adjustDay(date,F){
         for(let x=0;x<24&&ok;x++)if(A.H[x]<B.H[x]-1e-9&&A.H[x]<ideal[x]-1e-9)ok=false;
         for(let k=0;k<48&&ok;k++)for(const [p,v] of Object.entries(B.pos[k]))if(v>=1&&!(A.pos[k][p]>=1)&&posInfo(p)?.kind==='work'){ok=false;break}
         sh[edge]=old;
-        if(!ok)continue;
+        if(!ok)continue;anyOk=true;
         const surplus=B.H[h]-ideal[h],saved=c.cost-nc.cost;
         const keep28=staff.limit28&&rollMax(sh.sid,date,addDays(date,6)).m<=Number(st.limit28)?300:0; // 留学生は28時間まで働きたいので後回し
         // 同じ人ばかり削らない：今週すでに削られた割合が高い人ほど後回し
         const sc=surplus*100+saved/50+weekHours(sh.sid,date)*0.5+(edge==='end'?1:0)-keep28-ratio*400;
-        if(sc>bs){bs=sc;best={sh,edge,h,surplus}}}}
+        if(sc>bs){bs=sc;best={sh,edge,h,surplus}}}
+      if(!anyOk)why.ideal++}
     if(!best)break;
     const {sh,edge,h}=best;sh[edge]=edge==='end'?sh.end-0.5:sh.start+0.5;
     {const f=F[sh.sid]=F[sh.sid]||{req:reqHours(sh)??(before.get(sh).end-before.get(sh).start),cut:0};f.cut+=0.5}
@@ -1173,6 +1178,8 @@ function adjustDay(date,F){
     const f=F[sh.sid];
     sh.why=`目標人件費率${rate}%に合わせて${parts.join('、')}（${hs.join('・')}は理想人数より人が多かったため。今週の希望からの短縮：${n1(f?.cut||0)}h／希望${n1(f?.req||0)}hの${f&&f.req?Math.round(f.cut/f.req*100):0}%）`}
   const left=cost-cap;
+  const wy=[why.emp&&`社員${why.emp}人（設定で調整しない）`,why.fix&&`固定した${why.fix}人`,why.min&&`最短勤務${st.minShift||4}時間に近い${why.min}人`,why.fair&&`公平さのルールに当たる${why.fair}人`,why.ideal&&`削ると理想人数を下回る${why.ideal}人`].filter(Boolean);
+  if(left>0)return {ok:true,cut,left,why,noFair:!!opt.noFair,emp:!!opt.emp,msg:`${md(date)}：${log.size?`${log.size}人・計${n1(cut)}時間を短くしました。`:'短くできる人がいませんでした。'}目標まであと${yen(left)}（今${(cost/budget*100).toFixed(1)}%・目標${rate}%）。${wy.length?`削れなかった理由：${wy.join('、')}。`:''}`};
   return {ok:true,cut,left:Math.max(0,left),msg:`${md(date)}：${log.size}人・計${n1(cut)}時間を調整${left>0?`。理想人数${blocked?`と公平さのルール（1日${maxDay}時間・週${Math.round(maxRatio*100)}%まで）`:''}を守るとここまでで、目標まであと${yen(left)}（${(cost/budget*100).toFixed(1)}%）です`:`。人件費率 ${(cost/budget*100).toFixed(1)}%（目標${rate}%）`}`};
 }
 
@@ -1917,7 +1924,7 @@ function vShift(){
   const totN=st.summaryOrder.concat(freeP.filter(p=>!st.summaryOrder.includes(p))).reduce((a,p)=>a+(C.posCount[p]||0),0), totI=st.summaryOrder.reduce((a,p)=>a+Number(d.posIdeal?.[p]||0),0);
   const confirm=S.confirm==='copyWeek'?`<div class="confirm">前の週（${md(addDays(S.week,-7))}〜）のシフトをこの週にコピーします。<button class="btn sm pri" data-act="copyWeekGo">コピーする</button><button class="btn sm" data-act="cancel">やめる</button></div>`:
     S.confirm==='clearDay'?`<div class="confirm">${md(date)}のシフト行をすべて消します。<button class="btn sm pri" data-act="clearDayGo">消す</button><button class="btn sm" data-act="cancel">やめる</button></div>`:'';
-  const undo=S.undo&&S.undo.date===date?`<div class="confirm">${esc(S.undo.msg)}<button class="btn sm" data-act="undo">元に戻す</button><button class="btn sm ghost" data-act="undoClose">OK</button></div>`:'';
+  const undo=S.undo&&S.undo.date===date&&S.undo.where!=='day'?`<div class="confirm">${esc(S.undo.msg)}<button class="btn sm" data-act="undo">元に戻す</button><button class="btn sm ghost" data-act="undoClose">OK</button></div>`:'';
   const autobar=(d.shifts||[]).length?`<div class="autobar"><b>自動割り振り</b>
       <button class="btn sm" data-act="autoPos" data-m="blank">ポジション（空欄だけ）</button>
       <button class="btn sm" data-act="autoPos" data-m="all">ポジション（全員やり直し）</button>
@@ -1955,7 +1962,8 @@ function vShift(){
     ${(()=>{const tr=targetRateOf(date),cap=C.budget*tr/100,over=C.cost-cap;
       return `<div class="autobar"><b>目標人件費率 ${tr}%</b>${C.budget?`<span class="num">上限 ${yen(cap)}</span><span class="pill ${over>0?'bad':'good'}">${over>0?`${yen(over)} 超過`:`あと${yen(-over)} 余裕`}</span>`:'<span class="hint">売上予算を入れると上限が出ます</span>'}
         <button class="btn sm" data-act="adjDay"${C.budget&&over>0?'':' disabled'}>この日を目標に合わせる</button>
-        <span class="hint">理想人数を下回らない範囲で、人が多い時間帯の端だけを30分ずつ短くします。社員は変えません。</span></div>`})()}
+        <span class="hint">理想人数を下回らない範囲で、人が多い時間帯の端だけを30分ずつ短くします。${set().adjustEmployees?'':'社員は変えません。'}</span></div>
+      ${S.undo&&S.undo.where==='day'&&S.undo.date===date?`<div class="confirm" role="status">${esc(S.undo.msg)}${S.undo.multi?'<button class="btn sm" data-act="undo">元に戻す</button>':''}${S.undo.more?`${S.undo.more.why.fair&&!S.undo.more.noFair?'<button class="btn sm" data-act="adjDay" data-nf="1" title="1日2時間・週25%までの上限を外して削ります">公平さのルールを外して削る</button>':''}${S.undo.more.why.emp&&!S.undo.more.emp?`<button class="btn sm" data-act="adjDay" data-emp="1"${S.undo.more.noFair?' data-nf="1"':''} title="社員の勤務も端から短くします">社員も含めて削る</button>`:''}`:''}<button class="btn sm ghost" data-act="undoClose">OK</button></div>`:''}`})()}
     ${(()=>{const ts=tasksOn(date),es=entriesOf(date),pd=paidOn(date);if(!ts.length&&!es.length&&!pd.length)return '';
       return `<div class="autobar" style="flex-wrap:wrap"><b>📅 この日の予定</b>${es.map(e=>`<span>${e.time?esc(e.time)+' ':''}${esc(e.text)}</span>`).join('')}${ts.map(t=>`<span class="pill ${taskDone(date,t.id)?'good':''}">${taskDone(date,t.id)?'✓':'□'} ${esc(t.title)}</span>`).join('')}${pd.map(x=>`<span class="pill">有給 ${esc(S.staff[x.sh.sid].name)}</span>`).join('')}<button class="btn sm ghost" data-act="cpickGo" data-d="${date}">カレンダーで開く</button></div>`})()}
     ${idealPanel(date)}
@@ -2962,7 +2970,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.12'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.13'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -4597,12 +4605,14 @@ app.addEventListener('click',e=>{
     for(const dt of ds){if(!(dayDoc(dt).shifts||[]).length||dayLocked(dt))continue;try{autoPositions(dt,'blank')}catch(_){}try{autoBreaks(dt)}catch(_){}saveDay(dt)}
     msgs.push('④ ポジションが空欄の人を割り振り、休憩を配置しました。希望と違う行は下の「希望との違い」に理由つきで載っています');
     S.undo={date:curDate(),multi:before,shifts:clone(dayDoc(curDate()).shifts||[]),msg:msgs.join(' ／ ')};S.fairOpen=true;return render()}
-  if(a==='adjDay'||a==='adjWeek'){const ds=a==='adjDay'?[curDate()]:weekDates(S.week);
-    const before=new Map(ds.map(dt=>[dt,clone(dayDoc(dt).shifts||[])]));const msgs=[];let changed=false;
+  if(a==='adjDay'||a==='adjWeek'){const ds=a==='adjDay'?[curDate()]:weekDates(S.week),opt={noFair:b.dataset.nf==='1',emp:b.dataset.emp==='1'};
+    const before=new Map(ds.map(dt=>[dt,clone(dayDoc(dt).shifts||[])]));const msgs=[];let changed=false,last=null;
     const F=fairCtx(S.week);
-    for(const dt of ds){if(!(dayDoc(dt).shifts||[]).length)continue;const r=adjustDay(dt,F);msgs.push(r.msg);if(r.cut){changed=true;saveDay(dt)}}
+    for(const dt of ds){if(!(dayDoc(dt).shifts||[]).length)continue;const r=adjustDay(dt,F,opt);last=r;msgs.push(r.msg);if(r.cut){changed=true;saveDay(dt)}}
     if(!msgs.length){toast('シフトが入っている日がありません');return}
-    S.undo={date:curDate(),multi:changed?[...before]:null,shifts:before.get(curDate())||clone(dayDoc(curDate()).shifts||[]),msg:msgs.join(' ／ ')};return render()}
+    const prev=a==='adjDay'&&(opt.noFair||opt.emp)&&S.undo&&S.undo.where==='day'&&S.undo.date===curDate()&&S.undo.multi?S.undo.multi:null;if(prev)changed=true;
+    S.undo={date:curDate(),multi:prev||(changed?[...before]:null),shifts:before.get(curDate())||clone(dayDoc(curDate()).shifts||[]),msg:msgs.join(' ／ '),where:a==='adjDay'?'day':'',more:a==='adjDay'&&last&&last.left>0?last:null};
+    toast(changed?'シフトを短くしました（結果はボタンの下に出ています）':'短くできる人がいませんでした（理由はボタンの下）');return render()}
   if(a==='copyDiff'){const t=lineText();S.copyText=t;render();
     try{navigator.clipboard.writeText(t).then(()=>toast('コピーしました。LINEに貼り付けて送れます'),()=>{const b=document.getElementById('copyBox');b?.select();toast('下の文を選択してコピーしてください')})}catch(_){};return}
   if(a==='toReq'){const [dt,i]=b.dataset.k.split('|'),d=ensureDay(dt),sh=d.shifts[+i];if(!sh?.req)return;
@@ -4738,7 +4748,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v125';
+  const APP_SW='v126';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
