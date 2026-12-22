@@ -474,6 +474,7 @@ thead th{letter-spacing:.04em}
 /* 日付バー：画面を下げても付いてくる */
 .daybar{position:sticky;top:var(--hdr,0px);z-index:20;padding:10px 14px;gap:8px;background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .daybar .days{gap:6px}
+.dbrate{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--sunk);white-space:nowrap}.dbrate b{font-size:15px;margin-left:2px}.dbrate.bad b{color:var(--bad)}.dbrate.good b{color:var(--good)}
 .daybar .day{border-radius:12px;padding:6px 10px;gap:0;transition:background .15s,border-color .15s}
 .daybar .day .d{display:flex;align-items:center;gap:2px;font-size:13px}
 .daybar .day .dr{margin-left:auto;font-size:11px;font-weight:700}
@@ -849,6 +850,8 @@ const noBrkRow=sh=>{const nb=noBrkAt();return nb!=null&&sh.start!=null&&Number(s
 // 通常営業の終わり＝締めの時刻（未設定ならその日一番遅い退勤、なければ24時）
 const bizEnd=dt=>{const v=set().closeAt;if(v!=null&&v!=='')return Number(v);let m=0;for(const sh of dayDoc(dt).shifts||[]){const c=calcShift(sh);if(c.on&&!c.help)m=Math.max(m,sh.end)}return m||24};
 const bizFrom=dt=>{const st=set(),w=dt?(st.bizFromW||{})[wd(dt)]:null;if(w!=null&&w!=='')return Number(w);const v=st.bizFrom;return v==null||v===''?8:Number(v)};
+/* 人件費に入れない（他店から来たヘルプなど）：行ごとに設定、なければ名簿の設定。人数・労働時間には数える */
+const noCostOf=sh=>sh.noCost!=null?!!sh.noCost:!!S.staff[sh.sid]?.noCost;
 /* 1日の途中でポジション（ヘルプ・他店など）を変える：sh.chg=[{t,pos,helpTo}]（t時から pos） */
 const chgOf=sh=>(sh&&Array.isArray(sh.chg)?sh.chg.filter(c=>c&&c.t!=null&&c.t>sh.start&&c.t<sh.end).sort((a,b)=>a.t-b.t):[]);
 function posAt(sh,t){let pos=sh.pos,helpTo=sh.helpTo||'';for(const c of chgOf(sh))if(c.t<=t){pos=c.pos||'';helpTo=c.helpTo||''}return {pos,helpTo}}
@@ -901,19 +904,20 @@ function dayDoc(date){const d=S.days[date]||{budget:0,note:'',memo:'',ideal:Arra
 function effBud(d){const r=Number(d&&d.rbudget)||0;return useRev()&&r>0?r:Number(d&&d.budget)||0}
 function calcDay(date){
   const d=dayDoc(date);
-  let paidCost=0,cost=0,pa=0,labor=0,work=0,brk=0,night=0,paid=0,helpH=0,helpCost=0,eduH=0,eduCost=0;const helpRows=[],eduRows=[];
+  let paidCost=0,cost=0,pa=0,labor=0,work=0,brk=0,night=0,paid=0,helpH=0,helpCost=0,eduH=0,eduCost=0,ncCost=0,ncH=0;const helpRows=[],eduRows=[],ncRows=[];
   const perHour=Array(24).fill(0), posCount={}, rows=[];
   for(const sh of d.shifts||[]){
     const c=calcShift(sh); rows.push(c);
     if(!S.staff[sh.sid])continue;
     if(sh.pos&&!isOff(sh.pos)){const ps=new Set(chgOf(sh).length?segsOf(sh).map(g=>g.pos).filter(Boolean):[sh.pos]);ps.forEach(p=>posCount[p]=(posCount[p]||0)+1)}
-    if(c.paid!=null){cost+=c.cost;paidCost+=c.cost;paid+=c.paid;if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost}
+    if(c.paid!=null){if(noCostOf(sh)){ncCost+=c.cost;continue}cost+=c.cost;paidCost+=c.cost;paid+=c.paid;if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost}
     if(!c.on)continue;
     if(c.help){helpH+=c.labor;helpCost+=c.cost;helpRows.push({sh,c});continue} // ヘルプ（他店へ）は自店の人件費・人員に含めない（人件費調整で別に計上）
     if(c.edu){eduH+=c.labor;eduCost+=c.cost;eduRows.push({sh,c});continue} // 教育（研修）は研修費として別に管理。人件費・人員に含めない
     const hp=c.helpPart||0,hpc=c.helpPartCost||0;if(hp){helpH+=hp;helpCost+=hpc;helpRows.push({sh,c:{...c,labor:hp,cost:hpc},part:true})} // 途中からヘルプ：その時間だけ自店から外す
-    cost+=c.cost-hpc; labor+=c.labor-hp; work+=c.work; brk+=c.brk; night+=c.night;
-    if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=c.cost-hpc;
+    const nc=noCostOf(sh),cc=nc?0:c.cost-hpc;if(nc){ncCost+=c.cost-hpc;ncH+=c.labor-hp;ncRows.push({sh,c})} // 人件費に入れない行：人数・時間には数える
+    cost+=cc; labor+=c.labor-hp; work+=c.work; brk+=c.brk; night+=c.night;
+    if(S.staff[sh.sid].kind!=='社員'||S.staff[sh.sid].paCount)pa+=cc;
     const bs=breakStart(sh,c);if(c.other)continue; // 会議・その他は人数に数えない
     const multi=chgOf(sh).length>0;
     for(let k=0;k<48;k++){const t=8+k/2;
@@ -921,7 +925,7 @@ function calcDay(date){
   }
   // 下方修正している月の過ぎた日（下方修正予算なし）は、実績か直近の売上を売上予算として使う
   let budget=effBud(d),pastSrc=null;if(date<today&&!rbudOf(date)&&revMonth(date.slice(0,7))){const p=pastSales(date);if(p){budget=p.v;pastSrc=p.src}}
-  return {d,rows,pastSrc,cost,paidCost,pa,labor,work,brk,night,paid,helpH,helpCost,helpRows,eduH,eduCost,eduRows,perHour,posCount,budget,
+  return {d,rows,pastSrc,cost,paidCost,pa,labor,work,brk,night,paid,helpH,helpCost,helpRows,eduH,eduCost,eduRows,ncCost,ncH,ncRows,perHour,posCount,budget,
     rate:budget?cost/budget:null, paRate:budget?pa/budget:null, prod:labor?budget/labor:null};
 }
 function laborOf(date,sid){let h=0;for(const sh of dayDoc(date).shifts||[])if(sh.sid===sid)h+=calcShift(sh).labor;return h}
@@ -1880,7 +1884,7 @@ function vShift(){
       cells+=`<td class="c${k%2===0?' h':''}${t>=bzF&&t<bzE?' bz':''}${t===bzF||t===bzE?' bz0':''}${on?(br?' brk':' on'):''}${cs&&chgOf(sh).some(x=>x.t===t)?' chg0':''}"${cs?` style="${cs}"`:''} data-act="brk" data-i="${i}" data-t="${t}" title="${tLabel(t)}${on?(br?' 休憩':' — タップで休憩をここへ'):''}"></td>`}
     const nm=S.staff[sh.sid];
     return sepRow+`<tr style="${posStyle(sh.pos)}" class="${isEmp(nm)?'emp':''}${sh.pos===CUT?' cutrow':''}">
-      <td class="stk"><select class="nm" data-f="sid" data-i="${i}" aria-label="名前">${staffOpts(sh.sid)}</select>${newTag(S.staff[sh.sid])}${sh.sid&&c.on?`<button class="pin${sh.pin?' on':''}" data-act="pin" data-i="${i}" title="${sh.pin?'決め打ち中：自動作成・調整で動かしません（押すと解除）':'押すと決め打ち（自動作成・調整で動かさない）'}">${sh.pin?'固定':'固定する'}</button><button class="pin edu${sh.edu?' on':''}" data-act="edu" data-i="${i}" title="${sh.edu?'教育（研修）中：研修費として別に計上し、人件費・人数に含めません（押すと解除）':'押すと教育（研修）にする：研修費として別に計上'}">教育</button>`:''}${sh.gen&&!sh.pin?'<span class="subtag" style="background:var(--ink)" title="社員シフトの自動作成で入れた行">自動</span>':''}${sh.sub?'<span class="subtag" title="アルバイトさんが提出した希望">提出</span>':''}${(()=>{const s=S.staff[sh.sid];if(!s?.limit28||!c.on)return '';let mx=0;for(let k=0;k<7;k++)mx=Math.max(mx,roll7(s.id,addDays(date,k)));const lim=set().limit28;return mx>lim?`<span class="tag28" title="この日を含む7日間で${n1(mx)}時間">28h超</span>`:mx>lim-3?`<span class="tag28 near" title="この日を含む7日間で${n1(mx)}時間">残${n1(lim-mx)}h</span>`:''})()}</td>
+      <td class="stk"><select class="nm" data-f="sid" data-i="${i}" aria-label="名前">${staffOpts(sh.sid)}</select>${newTag(S.staff[sh.sid])}${sh.sid&&c.on?`<button class="pin${sh.pin?' on':''}" data-act="pin" data-i="${i}" title="${sh.pin?'決め打ち中：自動作成・調整で動かしません（押すと解除）':'押すと決め打ち（自動作成・調整で動かさない）'}">${sh.pin?'固定':'固定する'}</button><button class="pin edu${sh.edu?' on':''}" data-act="edu" data-i="${i}" title="${sh.edu?'教育（研修）中：研修費として別に計上し、人件費・人数に含めません（押すと解除）':'押すと教育（研修）にする：研修費として別に計上'}">教育</button><button class="pin nc${noCostOf(sh)?' on':''}" data-act="noCost" data-i="${i}" title="${noCostOf(sh)?'人件費に入れていません（他店からのヘルプなど）。人数・時間には数えます（押すと人件費に戻す）':'押すと人件費に入れない（他店から来たヘルプなど）。人数・時間には数えます'}">人件費外</button>`:''}${sh.gen&&!sh.pin?'<span class="subtag" style="background:var(--ink)" title="社員シフトの自動作成で入れた行">自動</span>':''}${sh.sub?'<span class="subtag" title="アルバイトさんが提出した希望">提出</span>':''}${(()=>{const s=S.staff[sh.sid];if(!s?.limit28||!c.on)return '';let mx=0;for(let k=0;k<7;k++)mx=Math.max(mx,roll7(s.id,addDays(date,k)));const lim=set().limit28;return mx>lim?`<span class="tag28" title="この日を含む7日間で${n1(mx)}時間">28h超</span>`:mx>lim-3?`<span class="tag28 near" title="この日を含む7日間で${n1(mx)}時間">残${n1(lim-mx)}h</span>`:''})()}</td>
       ${sh.pos===PAID?`<td colspan="2" style="white-space:nowrap;padding:0 4px"><input type="number" step="0.5" min="0" max="12" data-f="paidH" data-i="${i}" value="${sh.paidAuto?'':(sh.paidH??'')}" placeholder="${sh.paidAuto&&sh.paidH!=null?'暫定'+n1(sh.paidH):'自動'}" style="width:64px" aria-label="有給の時間"> h</td>`:
       `<td><select class="t" data-f="start" data-i="${i}" aria-label="開始">${tOptions(sh.start,8,31.5)}</select></td>
       <td><select class="t" data-f="end" data-i="${i}" aria-label="終了">${tOptions(sh.end,8.5,32)}</select></td>`}
@@ -1920,6 +1924,7 @@ function vShift(){
       <span class="hint">「ポジション別人数」の理想人数と、スキルのレベル（リーダーを優先して1人ずつ配置）・過去の担当をもとに決めます。フリー・ヘルプの人はそのままです。</span></div>${undo}`:'';
   return `<section class="panel daybar" aria-label="週と日の選択">
     <div class="bar"><h2>シフト作成</h2>${weekNav()}
+      ${moneyLocked()?'':(()=>{const W=weekStats(S.week),MS=monthStats(date),pc=v=>v==null?'—':(v*100).toFixed(1)+'%',cl=v=>v==null?'':v*100>MS.MR+1e-9?'bad':'good';return `<span class="dbrate ${cl(W.rate)}" title="この週の人件費 ÷ 売上予算">週間 <b>${pc(W.rate)}</b></span><span class="dbrate ${cl(MS.rate)}" title="${+MS.ym.slice(5)}月のシフトを作った${MS.n}日の人件費 ÷ その日の売上予算">${+MS.ym.slice(5)}月 <b>${pc(MS.rate)}</b></span><span class="muted" style="font-size:12px">目標${MS.MR}%</span>`})()}
       <span style="margin-left:auto" class="bar">${weekEmpty?`<button class="btn sm" data-act="copyWeek">前週をコピー</button>`:''}<button class="btn sm" data-act="jump" data-to="sec-grid">シフト表へ</button><button class="btn sm ghost" data-act="jump" data-to="sec-steps">作る順番へ</button></span></div>
     <div class="days">${days}</div></section>
   <section class="panel" aria-label="作る順番" id="sec-steps">
@@ -1943,8 +1948,8 @@ function vShift(){
     ${subStatus()}
     <p class="hint" style="margin:0">「希望入力」で入れた希望がここに並びます。予算・理想人数を入れて、自動配置や目標人件費率の調整で仕上げます。上の日付は画面を下げても付いてくるので、シフト表を見たまま日を切り替えられます。</p></section>
   <section class="panel" aria-label="${md(date)}の集計">
-    <div class="bar"><h2>${parse(date).getFullYear()}/${md(date)}（${WD[wd(date)]}）</h2>${(()=>{if(moneyLocked())return '<span class="ratechip muted">人件費率 🔒</span>';const W=weekStats(S.week),tr=targetRateOf(date),pc=v=>v==null?'—':(v*100).toFixed(1)+'%',col=(v,t)=>v==null||t==null?'':v>t+1e-9?'bad':'good';
-  return `<span class="ratechip ${col(C.rate,tr/100)}" title="この日の人件費 ${yen(C.cost)} ÷ 売上予算 ${C.budget?yen(C.budget):'未入力'}（目標${tr}%）">この日 人件費率 <b>${pc(C.rate)}</b><small>目標${tr}%${C.paidCost?`・うち有給 ${yen(C.paidCost)}`:''}</small></span>${reviseChip(date)}<span class="ratechip ${col(W.rate,W.target)}" title="${md(S.week)}〜${md(addDays(S.week,6))}の人件費 ${yen(W.cost)} ÷ 売上予算 ${W.bud?yen(W.bud):'未入力'}">この週 人件費率 <b>${pc(W.rate)}</b><small>${W.target!=null?'目標'+(W.target*100).toFixed(1)+'%':''}${W.paidC?`・うち有給 ${yen(W.paidC)}`:''}</small></span>`})()}${(()=>{const E=evalPeriod([date]);return E?`<button class="mini" data-act="go" data-t="eval" data-m="day" title="この日の評価を開く">評価 <b>${E.score}</b>点 <span class="grade g-${E.grade}" style="width:20px;height:20px;font-size:12px;border-radius:4px">${E.grade}</span></button>`:''})()}
+    <div class="bar"><h2>${parse(date).getFullYear()}/${md(date)}（${WD[wd(date)]}）</h2>${(()=>{if(moneyLocked())return '<span class="ratechip muted">人件費率 🔒</span>';const W=weekStats(S.week),MS=monthStats(date),tr=targetRateOf(date),pc=v=>v==null?'—':(v*100).toFixed(1)+'%',col=(v,t)=>v==null||t==null?'':v>t+1e-9?'bad':'good';
+  return `<span class="ratechip ${col(C.rate,tr/100)}" title="この日の人件費 ${yen(C.cost)} ÷ 売上予算 ${C.budget?yen(C.budget):'未入力'}（目標${tr}%）">この日 人件費率 <b>${pc(C.rate)}</b><small>目標${tr}%${C.paidCost?`・うち有給 ${yen(C.paidCost)}`:''}</small></span>${reviseChip(date)}<span class="ratechip ${col(W.rate,MS.MR/100)}" title="${md(S.week)}〜${md(addDays(S.week,6))}の人件費 ${yen(W.cost)} ÷ 売上予算 ${W.bud?yen(W.bud):'未入力'}">週間 <b>${pc(W.rate)}</b><small>目標${MS.MR}%${W.paidC?`・うち有給 ${yen(W.paidC)}`:''}</small></span><span class="ratechip ${col(MS.rate,MS.MR/100)}" title="${+MS.ym.slice(5)}月のシフトを作った${MS.n}日の人件費 ${yen(MS.cost)} ÷ その日の売上予算 ${yen(MS.bud)}">月間 <b>${pc(MS.rate)}</b><small>目標${MS.MR}%・${MS.n}/${MS.days}日分</small></span>`})()}${(()=>{const E=evalPeriod([date]);return E?`<button class="mini" data-act="go" data-t="eval" data-m="day" title="この日の評価を開く">評価 <b>${E.score}</b>点 <span class="grade g-${E.grade}" style="width:20px;height:20px;font-size:12px;border-radius:4px">${E.grade}</span></button>`:''})()}
       ${ocLabel(date)}<span class="muted" style="font-size:12px">${(()=>{const I=idealCostOf(date);return `理想人件費 ${yen(I)}／比較 <b class="num ${C.cost-I>0?'cell-bad':'cell-good'}">${C.cost?yen(C.cost-I):'—'}</b>`})()}</span></div>
     ${(()=>{const tr=targetRateOf(date),cap=C.budget*tr/100,over=C.cost-cap;
       const RI=set().rateMode==='weekday'?null:weekRateInfo(date);
@@ -1962,6 +1967,7 @@ function vShift(){
       <div class="kpi"><span class="k">P/A人件費</span><span class="v">${yen(C.pa)}</span></div>
       <div class="kpi"><span class="k">P/A人件費率</span><span class="v">${C.paRate!=null?(C.paRate*100).toFixed(1)+'%':'—'}</span></div>
     </div>
+    ${C.ncRows.length?`<p class="hint" style="margin:0">人件費に入れない：${C.ncRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')} ${n1(x.c.labor)}h${moneyLocked()?'':' '+yen(x.c.cost)}`).join('、')}（合計 ${moneyLocked()?'':yen(C.ncCost)+'・'}${n1(C.ncH)}h）。人数・時間には数えています。</p>`:''}
     ${C.helpRows.length?`<p class="hint" style="margin:0">ヘルプ（他店へ）：${C.helpRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')}→${esc((x.part?x.c.helpTo:x.sh.helpTo)||'行き先未入力')}${x.part?'（途中から）':''} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。自店の人件費・人時には含めていません（人件費調整として週報に載ります）。</p>`:''}
     ${C.eduRows.length?`<p class="hint" style="margin:0">教育（研修費）：${C.eduRows.map(x=>`${esc(S.staff[x.sh.sid]?.name||'')} ${n1(x.c.labor)}h ${yen(x.c.cost)}`).join('、')}。研修費として別に計上し、人件費・人数には含めていません。</p>`:''}
     <label class="field"><span>メモ（シフト表と印刷に「📌 連絡」として目立つように出ます）</span><textarea id="memo" data-f="memo" rows="1" placeholder="例：祝日・○○さん ホール者にレジ講習">${esc(d.memo)}</textarea></label>
@@ -2218,6 +2224,9 @@ async function savePdf(){
  1枚目：週のまとめ（売上予算・人件費・人件費率・人時生産性、日別の表、日別人件費のグラフ）
  2枚目：評価と分析（評価の内訳、気づき、改善点、店長コメント）
  3枚目：シフト表（A4印刷と同じもの） */
+// 月の人件費率（シフトを作った日だけ：人件費 ÷ その日の売上予算）
+function monthStats(date){const ym=date.slice(0,7);let cost=0,bud=0,n=0,all=0;const ds=monthDays(ym);for(const dt of ds){const C=calcDay(dt);all+=C.budget;if(C.cost>0){cost+=C.cost;bud+=C.budget;n++}}
+  return {ym,cost,bud,n,days:ds.length,all,rate:bud?cost/bud:null,MR:Number(set().monthRate??24)}}
 function weekStats(week){
   const ds=weekDates(week);let paidC=0,paidH=0,cost=0,bud=0,pa=0,lab=0,cap=0,n=0,edu=0,eduH=0;const help=[],eduL=[];const days=ds.map(dt=>{const C=calcDay(dt),t=targetRateOf(dt),on=(dayDoc(dt).shifts||[]).filter(sh=>calcShift(sh).on);
     edu+=C.eduCost;eduH+=C.eduH;for(const r of C.eduRows)eduL.push({dt,name:S.staff[r.sh.sid]?.name||'',h:r.c.labor,cost:r.c.cost});
@@ -2953,7 +2962,7 @@ function vHelp(){
     </ol>
     <h3>データについて</h3>
     <p style="margin:0">${window.LOCAL_MODE?'データはこの端末のブラウザに保存されます。ページを更新しても消えません。ブラウザの閲覧データを削除すると消えるので、月に1回「マスタ → 設定 → バックアップを書き出す」をしてください。別の端末に移すときも、このバックアップを取り込みます。':'データはクラウド（Firebase）に保存され、スマホとPCで同じ内容が見られます。念のため月に1回バックアップを書き出してください。'}</p>
-    <p class="hint" style="margin:0">バージョン ${'2.10'}</p></section>`;
+    <p class="hint" style="margin:0">バージョン ${'2.11'}</p></section>`;
 }
 
 /* --- 有給 --- */
@@ -3660,6 +3669,7 @@ function vRoster(){
       <td><div class="flags">
         <label title="P/A人件費に含める"><input type="checkbox" data-sf="paCount" data-id="${s.id}"${s.kind!=='社員'||s.paCount?' checked':''}${s.kind!=='社員'?' disabled':''}> P/A計上</label>
         <label title="28時間管理の対象"><input type="checkbox" data-sf="limit28" data-id="${s.id}"${s.limit28?' checked':''}> 留学生</label>
+        <label title="他店から来るヘルプの人など。シフトに入れても人件費に入れません（人数・時間には数えます）"><input type="checkbox" data-sf="noCost" data-id="${s.id}"${s.noCost?' checked':''}> 人件費外</label>
         <label title="新人の印を付ける"><input type="checkbox" data-sf="newbie" data-id="${s.id}"${s.newbie?' checked':''}> 新人</label>
         <label title="お店の立ち上げ（開店準備）ができる"><input type="checkbox" data-sf="canOpen" data-id="${s.id}"${s.canOpen?' checked':''}> 立ち上げ</label>
         <label title="お店の締め（閉店作業・レジ締め）ができる"><input type="checkbox" data-sf="canClose" data-id="${s.id}"${s.canClose?' checked':''}> 締め</label>
@@ -4424,6 +4434,7 @@ app.addEventListener('click',e=>{
   if(a==='brk'){const d=ensureDay(curDate()),sh=d.shifts[+b.dataset.i],c=calcShift(sh),t=+b.dataset.t;
     if(!c.on||!c.brk||t<sh.start||t>=sh.end)return;sh.bs=Math.min(t,sh.end-c.brk);saveDay(curDate());return render()}
   if(a==='bpin'){const v=S.bulk.days[b.dataset.d];v.pin=!v.pin;return render()}
+  if(a==='noCost'){const d=ensureDay(curDate()),sh=d.shifts[+b.dataset.i];if(!sh)return;const v=!noCostOf(sh);if(v===!!S.staff[sh.sid]?.noCost)delete sh.noCost;else sh.noCost=v;saveDay(curDate());toast(v?'この行を人件費に入れないようにしました（人数・時間には数えます）':'この行を人件費に戻しました');return render()}
   if(a==='edu'){const d=ensureDay(curDate()),sh=d.shifts[+b.dataset.i];if(!sh)return;sh.edu=!sh.edu;if(!sh.edu)delete sh.edu;saveDay(curDate());toast(sh.edu?'教育（研修）にしました。研修費として別に計上します':'教育（研修）を外しました');return render()}
   if(a==='pin'){const d=ensureDay(curDate()),sh=d.shifts[+b.dataset.i];if(!sh)return;sh.pin=!sh.pin;if(sh.pin)delete sh.gen;saveDay(curDate());toast(sh.pin?'決め打ちにしました（自動作成・調整で動かしません）':'決め打ちを外しました');return render()}
   if(a==='genEmp'||a==='adj28'){const ds=weekDates(S.week),before=ds.map(dt=>[dt,clone(dayDoc(dt).shifts||[])]);
@@ -4727,7 +4738,7 @@ try{document.fonts?.ready.then(()=>{if(S.tab==="final"&&S.finalMode==="print")re
     window.addEventListener('localdb-error',()=>{toast('この端末の保存容量がいっぱいです。マスタ → 設定 からバックアップを書き出してください');status('err')})}
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   // 新しいバージョンが出ていたら、画面の上にお知らせを出す（アプリを開いたまま・ホーム画面から戻ったとき）
-  const APP_SW='v123';
+  const APP_SW='v124';
   const checkUpdate=()=>{if(location.protocol!=='https:'||navigator.onLine===false)return;
     fetch('sw.js?ts='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=/VERSION\s*=\s*'([^']+)'/.exec(t||'');
       if(m&&m[1]!==APP_SW&&!document.getElementById('updBar')){const d=document.createElement('div');d.id='updBar';d.className='updbar';
